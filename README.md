@@ -61,6 +61,7 @@ Les outils (mails, agenda, emploi, pages web, documents, routine) sont déclench
 - **Python 3.12** (le fichier de configuration utilise `tomllib`).
 - Testé sur : Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT **8 Go**. Le modèle de 9 milliards de paramètres occupe environ 6,4 Go de VRAM : sur une carte de 8 Go, c'est la ressource critique. Whisper tourne donc volontairement sur le processeur pour laisser toute la VRAM au modèle.
 - **Carte plus petite, ou pas de carte** : le modèle `qwen3.5:4b` demande environ 3,6 Go de mémoire graphique. Il se trompe plus souvent, surtout en résumant les mails. Sans carte graphique, compte une quinzaine de secondes pour une réponse courte sur un bon processeur.
+- **Bon à savoir** : les jeux et les logiciels d'enregistrement ou de montage (OBS, par exemple) utilisent aussi la mémoire graphique. S'ils sont ouverts en même temps, Athena peut répondre plus lentement.
 - Pour changer de modèle : `modele` dans la section `[llm]` de `app/config.toml`, puis relance `Installer.bat` pour le télécharger.
 
 ## Installation
