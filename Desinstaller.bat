@@ -6,4 +6,4 @@ if not exist "%~dp0app\desinstaller.ps1" (
   exit /b 1
 )
 rem Tout sur une seule ligne : ce fichier est lui-meme supprime pendant la desinstallation, cmd ne pourrait plus lire la suite.
-cd /d "%TEMP%" & powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\desinstaller.ps1" %* & echo. & pause & exit
+cd /d "%SystemRoot%" & powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\desinstaller.ps1" %* & echo. & pause & exit

@@ -205,7 +205,7 @@ if ("$(Read-Host '  Tape SUPPRIMER pour confirmer, ou Entrée pour annuler')".Tr
 
 # --- Suppression -------------------------------------------------------------------------------
 Write-Etape 'Suppression'
-Set-Location $env:TEMP                                     # Windows refuse de supprimer le dossier où l'on se trouve
+Set-Location $env:SystemRoot                               # Windows refuse de supprimer le dossier où l'on se trouve
 foreach ($C in $Dossiers) { Remove-Element $C }
 foreach ($R in $Raccourcis) { try { [IO.File]::Delete($R); Write-Ok "raccourci $(Split-Path -Leaf $R)" } catch { Write-Echec "raccourci $R" } }
 if ($OterSecrets) { foreach ($S in $Secrets) { Remove-Secret $S } }
@@ -215,7 +215,9 @@ if ($OterPython) { Uninstall-Programme 'Python.Python.3.12' 'Python 3.12' }
 $Jeton = $OterDonnees -and @($Donnees | Where-Object { $_ -like '*agenda_token.json' }).Count -gt 0
 if ($OterDonnees) { foreach ($C in $Donnees) { Remove-Element $C } }
 foreach ($C in $Code) { Remove-Element $C }                # le code en dernier : si la fenêtre est fermée avant, on peut relancer
-foreach ($T in (Join-Path $env:TEMP 'athena-installation'), (Join-Path $env:TEMP 'athena_whisper_server.log')) {
+# LOCALAPPDATA et pas TEMP : avec un nom de session accentué, TEMP est un chemin abrégé (NOM~1) que PowerShell ne sait pas toujours suivre.
+$Temp = Join-Path $env:LOCALAPPDATA 'Temp'
+foreach ($T in (Join-Path $Temp 'athena-installation'), (Join-Path $Temp 'athena_whisper_server.log')) {
     if (Test-Path $T) { Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue }
 }
 if (-not $Depot) {

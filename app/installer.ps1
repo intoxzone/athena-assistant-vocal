@@ -73,7 +73,7 @@ $UrlSilero        = 'https://github.com/snakers4/silero-vad/raw/v6.2.3/src/siler
 # --- Dossiers ----------------------------------------------------------------------------------
 $App    = $PSScriptRoot
 $Racine = Split-Path -Parent $App
-$Temp   = Join-Path $env:TEMP 'athena-installation'
+$Temp   = Join-Path $env:LOCALAPPDATA 'Temp\athena-installation'     # pas TEMP : chemin abrégé (NOM~1) si le nom de session a un accent
 
 $Dossiers = @{
     whisper    = Join-Path $Racine 'whisper'
