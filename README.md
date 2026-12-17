@@ -64,11 +64,16 @@ Les outils (mails, agenda, emploi, pages web, documents, routine) sont déclench
 
 ## Installation
 
-Deux façons de faire : **l'installateur** (recommandé, un double-clic) ou **l'installation à la main**. Dans les deux cas, Athena attend la même arborescence : le code dans un dossier, et ses modèles dans des dossiers voisins.
+Deux façons de faire : **l'installateur** (recommandé, un double-clic) ou **l'installation à la main**. Dans les deux cas, tout tient dans un seul dossier :
 
 ```
-Athena/               ← dossier racine, nom libre
-├─ app/               ← ce dépôt (le nom du dossier est libre aussi)
+Athena/               ← ce dépôt (nom libre)
+├─ Installer.bat      ← installe tout
+├─ Configurer.bat     ← règle la recherche web et l'audio
+├─ Athena.bat         ← lance Athena
+├─ app/               ← le code et tes réglages (config.toml)
+│
+│  Dossiers créés par l'installateur :
 ├─ venv/              ← environnement Python
 ├─ whisper/           ← ggml-small-q5_1.bin (modèle Whisper)
 ├─ whisper-cpu/       ← build processeur de whisper.cpp, avec whisper-server.exe
@@ -83,16 +88,23 @@ Athena/               ← dossier racine, nom libre
 - **Python 3.12** depuis [python.org](https://www.python.org/downloads/) (ou `winget install Python.Python.3.12`). Une autre version (3.13…) ne convient pas : le script cherche précisément la 3.12.
 - **Ollama** depuis [ollama.com](https://ollama.com) (ou `winget install Ollama.Ollama`).
 
-**2. Mets le code dans un dossier**, lui-même rangé dans un dossier racine vide de ton choix (par exemple `D:\Athena\app`). Tu peux utiliser `git clone`, ou le bouton « Code › Download ZIP » de GitHub puis dézipper.
+**2. Télécharge Athena** : bouton « Code › Download ZIP » de GitHub, puis clic droit sur le ZIP et « Extraire tout » (ou `git clone`). Mets le dossier où tu veux, par exemple `D:\Athena` ; prévois une dizaine de Go en comptant le modèle d'Ollama, qui se range dans ton dossier utilisateur.
 
-**3. Double-clique sur `Installer.bat`**, dans le dossier du code. Il crée les dossiers voisins, puis installe :
+**3. Double-clique sur `Installer.bat`.** Il installe, dans ce même dossier :
 - Whisper : les programmes (version processeur) et le modèle `small` (~190 Mo) ;
 - Kokoro (~340 Mo), Vosk (~40 Mo) et Silero VAD (~2 Mo) ;
 - l'environnement Python `venv/` et les dépendances de `requirements.txt` ;
-- `config.toml`, copié depuis `config.exemple.toml` ;
+- `app/config.toml`, copié depuis `app/config.exemple.toml` ;
 - le modèle Ollama `qwen3.5:9b` (~6,6 Go).
 
 Compte un peu plus de 7 Go de téléchargement en tout : de quelques minutes à une heure, selon ta connexion. Le script peut être **relancé sans risque** : ce qui est déjà installé est sauté, et un `config.toml` existant n'est jamais écrasé. Si le réseau coupe, relance-le. À la fin, un bilan indique ce qui est en place ou manquant.
+
+Avant le bilan, il pose quelques questions :
+
+- **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise seulement Brave et Tavily, dont il demande les clés (Entrée pour passer).
+- **Audio** : quel micro et quelle sortie utiliser, avec un essai de chacun.
+
+Le mot de passe et les clés sont masqués à la saisie et enregistrés dans les variables d'environnement Windows, jamais dans un fichier. **Pour changer d'avis plus tard : double-clic sur `Configurer.bat`.**
 
 Options, à écrire après le nom du script dans un terminal (par exemple `.\Installer.bat -SansOllama`) :
 
@@ -100,17 +112,20 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 |---|---|
 | `-SansOllama` | ne télécharge pas le modèle de langage |
 | `-SansPython` | ne crée pas le `venv` et n'installe pas les dépendances |
+| `-SansQuestions` | ne pose pas les questions (recherche web, audio) |
 | `-Forcer` | retélécharge tout, même ce qui est déjà présent (sauf `config.toml`) |
 | `-ModeleOllama "nom:taille"` | autre modèle Ollama que `qwen3.5:9b` |
 | `-VersionWhisper "v1.9.2"` | autre version de whisper.cpp |
 
-Les versions des composants sont **volontairement figées** sur celles qui ont été testées : whisper.cpp **v1.9.2** (les versions 1.9.3 et suivantes ne publient plus de binaires Windows) et Silero VAD **v6.2.3**. Le détail est dans `installer.ps1`.
+Les versions des composants sont **volontairement figées** sur celles qui ont été testées : whisper.cpp **v1.9.2** (les versions 1.9.3 et suivantes ne publient plus de binaires Windows) et Silero VAD **v6.2.3**. Le détail est dans `app/installer.ps1`.
+
+> **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `prefs.json`, `history.json`, `reminders.json`, `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
 
 Passe ensuite à la [configuration](#configuration).
 
 ### Installation à la main
 
-**1. Crée l'arborescence** indiquée plus haut.
+**1. Télécharge Athena** et crée les dossiers indiqués plus haut, à côté de `app/`.
 
 **2. Récupère les modèles :**
 
@@ -129,7 +144,7 @@ py -3.12 -m venv venv
 
 ### Configuration
 
-Si tu as utilisé l'installateur, `config.toml` existe déjà. Sinon, copie le modèle :
+Si tu as utilisé l'installateur, `app/config.toml` existe déjà. Sinon, copie le modèle :
 
 ```powershell
 cd app
@@ -139,7 +154,7 @@ copy config.exemple.toml config.toml
 Ouvre `config.toml` : le fichier est commenté ligne par ligne. Tout réglage absent garde sa valeur par défaut, et une erreur de saisie n'empêche jamais Athena de démarrer (un message `[Config]` s'affiche).
 
 À régler en priorité :
-- ta recherche web : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
+- ta recherche web : le plus simple est `Configurer.bat`. À la main : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
 - ta ville et tes coordonnées : `[emploi]` et `[routine]` (Paris par défaut) ;
 - ton prénom pour la salutation vocale : `[ecoute] prenom` (facultatif) ;
 - le nom de ton micro dans les profils `[profils.N]`, pour ajuster le volume (facultatif).
@@ -148,8 +163,9 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 
 ### Lancer
 
-- **Avec la console** (pour voir les messages) : double-clic sur `Athena-console.bat`.
-- **Sans console** : lance `Athena.pyw` avec le `pythonw.exe` du venv ; les messages vont dans `athena.log`. Tu peux en faire un raccourci ; une icône ronde est fournie dans `assets/athena-qt.ico`.
+- **Normalement** : double-clic sur `Athena.bat`. Les messages vont dans `app/athena.log`.
+- **Avec la console** (pour voir les messages en direct) : double-clic sur `app/Athena-console.bat`.
+- **Raccourci sur le Bureau** : clic droit sur `Athena.bat`, « Envoyer vers › Bureau ». Une icône ronde est fournie dans `app/assets/athena-qt.ico`.
 
 Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo.
 
@@ -161,14 +177,14 @@ Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, s
 setx ATHENA_SEARX_PASSWORD "ton-mot-de-passe"
 ```
 
-puis ferme et rouvre ton terminal. Variables utilisées :
+puis ferme et rouvre ton terminal. `Configurer.bat` enregistre lui-même celles de la recherche web. Variables utilisées :
 
 | Variable | Pour quoi |
 |---|---|
 | `ATHENA_BRAVE_KEY` | recherche web : ta clé de **recherche** Brave, pour l'appeler en direct sans SearXNG (≠ clé d'administration) |
 | `ATHENA_SEARX_PASSWORD` (et `ATHENA_SEARX_USER`, ou `[recherche] utilisateur`) | recherche web, seulement si tu utilises ton propre SearXNG (authentification basique) |
 | `ATHENA_MAIL_1_PASSWORD`, `ATHENA_MAIL_2_PASSWORD`… | une variable par boîte mail déclarée dans `config.toml` |
-| `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google (puis `Connecter-agenda.bat`, une seule fois) |
+| `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google (puis `app/Connecter-agenda.bat`, une seule fois) |
 | `ATHENA_FT_ID`, `ATHENA_FT_SECRET` | API France Travail (facultatif) |
 | `ATHENA_BRAVE_ADMIN_KEY` | compteur officiel Brave : clé d'administration avec le seul droit `usage:read` (facultatif) |
 | `ATHENA_TAVILY_KEY` | recherche de secours Tavily (facultatif) |
@@ -184,7 +200,7 @@ Athena lit tes agendas avec le seul droit `calendar.readonly`. Il faut ta propre
 1. Dans la [console Google Cloud](https://console.cloud.google.com), crée un projet et active l'API **Google Calendar**.
 2. Crée un identifiant OAuth de type **application de bureau** et note son identifiant client et son secret.
 3. Définis `ATHENA_GOOGLE_CLIENT_ID` et `ATHENA_GOOGLE_CLIENT_SECRET` (commande `setx`, voir plus haut), puis rouvre ton terminal.
-4. Lance `Connecter-agenda.bat` une seule fois : ton navigateur s'ouvre, tu acceptes l'accès en lecture.
+4. Lance `app/Connecter-agenda.bat` une seule fois : ton navigateur s'ouvre, tu acceptes l'accès en lecture.
 5. Pour que l'autorisation n'expire pas au bout de 7 jours, passe l'application de « Test » à « En production » dans l'écran de consentement OAuth.
 
 L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que Git ignore.
@@ -208,6 +224,8 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 
 ## Structure du code
 
+À la racine se trouvent les trois fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`). Tout le reste est dans `app/` :
+
 | Fichier | Rôle |
 |---|---|
 | `ui_qt.py`, `qtkit.py` | interface PySide6 (fenêtre, widgets maison) |
@@ -222,7 +240,8 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 | `meteo.py` | météo à la demande (Open-Meteo) |
 | `calcul.py` | calculs, conversions d'unités et de devises |
 | `logs.py` | horodatage de la console |
-| `Installer.bat`, `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
+| `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
+| `configurer.py` | questions de configuration : recherche web, micro et sortie audio |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
 | `assets/` | icônes de la fenêtre et police d'icônes |
 

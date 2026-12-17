@@ -3,10 +3,12 @@
     Installe les composants locaux d'Athena : Whisper, Kokoro, Vosk, Silero, l'environnement Python et le modèle Ollama.
 
 .DESCRIPTION
-    À lancer depuis le dossier du code (« app »). Le script crée, dans le dossier PARENT, l'arborescence attendue par Athena :
+    Lancé par Installer.bat, qui se trouve dans le dossier racine. Le script crée, dans ce dossier racine (le PARENT de « app »),
+    l'arborescence attendue par Athena :
 
         Athena\
-        ├─ app\            ← ce dépôt (là où se trouve ce script)
+        ├─ Installer.bat, Configurer.bat, Athena.bat
+        ├─ app\            ← le code (là où se trouve ce script)
         ├─ venv\           ← environnement Python 3.12
         ├─ whisper\        ← ggml-small-q5_1.bin (+ whisper-cli.exe, repli)
         ├─ whisper-cpu\    ← whisper-server.exe et ses DLL
@@ -22,6 +24,9 @@
 
 .PARAMETER SansOllama
     Ne télécharge pas le modèle de langage avec Ollama.
+
+.PARAMETER SansQuestions
+    Ne pose pas les questions de configuration (recherche web, micro et sortie audio). Configurer.bat les pose plus tard.
 
 .PARAMETER Forcer
     Retélécharge tout, même ce qui est déjà présent.
@@ -43,6 +48,7 @@
 param(
     [switch]$SansPython,
     [switch]$SansOllama,
+    [switch]$SansQuestions,
     [switch]$Forcer,
     [string]$ModeleOllama   = 'qwen3.5:9b',
     [string]$VersionWhisper = 'v1.9.2'
@@ -292,6 +298,22 @@ if ($SansOllama) {
     }
 }
 
+# --- 10. Questions : recherche web et audio ------------------------------------------------------
+$ConfigPython = Join-Path $Venv 'Scripts\python.exe'
+$ConfigFaite  = $false
+if ($SansQuestions) {
+    Write-Etape 'Recherche web et audio : sauté (-SansQuestions)'
+} elseif (-not (Test-Path $ConfigPython)) {
+    Write-Etape 'Recherche web et audio : sauté (Python n''est pas installé)'
+} elseif ([Console]::IsInputRedirected) {
+    Write-Etape 'Recherche web et audio : sauté (pas de clavier)'
+} else {
+    Write-Etape 'Recherche web et audio : quelques questions'
+    & $ConfigPython (Join-Path $App 'configurer.py') '--installation'
+    if ($LASTEXITCODE -eq 0) { $ConfigFaite = $true }
+    else { Write-Info 'Réglages incomplets : tu pourras reprendre avec Configurer.bat.' }   # pas une erreur d'installation
+}
+
 # --- Nettoyage et bilan ------------------------------------------------------------------------
 if (Test-Path $Temp) { Remove-Item $Temp -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -317,9 +339,10 @@ if ($Erreurs.Count -eq 0 -and $Manquants -eq 0) {
     Write-Host 'Installation terminée.' -ForegroundColor Green
     Write-Host ''
     Write-Host 'Il reste à :'
-    Write-Host '  1. ouvrir config.toml : ta ville, ton prénom et ta recherche web (clé Brave dans la variable ATHENA_BRAVE_KEY, ou [recherche] url et utilisateur pour un SearXNG) ;'
-    Write-Host '  2. déclarer tes mots de passe en variables d''environnement (voir la section « Secrets » du README) ;'
-    Write-Host '  3. lancer Athena : double-clic sur Athena-console.bat.'
+    if (-not $ConfigFaite) { Write-Host '  - régler la recherche web et l''audio : double-clic sur Configurer.bat ;' }
+    Write-Host '  - ouvrir app\config.toml : ta ville et ton prénom ;'
+    Write-Host '  - si tu veux les mails ou l''agenda : voir la section « Secrets » du README ;'
+    Write-Host '  - lancer Athena : double-clic sur Athena.bat.'
     exit 0
 } else {
     Write-Host "Installation incomplète : $($Erreurs.Count) erreur(s), $Manquants élément(s) manquant(s)." -ForegroundColor Yellow

@@ -1,12 +1,15 @@
-__pycache__/
-*.pyc
-*.log
-.env
-.venv/
-venv/
+# Créés par l'installateur à côté de app/ : jamais dans Git (plusieurs Go)
+/venv/
+/whisper/
+/whisper-cpu/
+/kokoro/
+/vosk/
+/silero/
+/ollama/
 
-# Réglages personnels (copie de config.exemple.toml)
+# Fichiers personnels (rangés dans app/) : ignorés aussi ici, au cas où
 config.toml
+config.toml.*
 
 # Choix audio de l'utilisateur
 prefs.json
