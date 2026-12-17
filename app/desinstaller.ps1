@@ -217,6 +217,11 @@ if ($OterDonnees) { foreach ($C in $Donnees) { Remove-Element $C } }
 foreach ($C in $Code) { Remove-Element $C }                # le code en dernier : si la fenêtre est fermée avant, on peut relancer
 # LOCALAPPDATA et pas TEMP : avec un nom de session accentué, TEMP est un chemin abrégé (NOM~1) que PowerShell ne sait pas toujours suivre.
 $Temp = Join-Path $env:LOCALAPPDATA 'Temp'
+# Données de prononciation copiées par Athena quand son dossier contient un accent.
+foreach ($E in Get-ChildItem (Join-Path $env:ProgramData 'Athena') -Filter 'espeak-*' -Directory -ErrorAction SilentlyContinue) {
+    try { [IO.Directory]::Delete($E.FullName, $true); Write-Ok 'données de prononciation' } catch { Write-Echec "$($E.FullName) : $($_.Exception.GetBaseException().Message)" }
+}
+Remove-SiVide (Join-Path $env:ProgramData 'Athena')
 foreach ($T in (Join-Path $Temp 'athena-installation'), (Join-Path $Temp 'athena_whisper_server.log')) {
     if (Test-Path $T) { Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue }
 }

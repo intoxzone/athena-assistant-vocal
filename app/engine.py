@@ -17,7 +17,7 @@ import usage as usage_mod                       # compteur mensuel des recherche
 import tavily as tavily_mod                     # recherche web de secours Tavily (voir tavily.py)
 import brave as brave_mod                       # recherche web directe Brave, sans SearXNG (voir brave.py)
 import documents                                # lecture de PDF, Word, Excel, PowerPoint, OpenDocument et fichiers texte (voir documents.py)
-from kokoro_onnx import Kokoro
+from kokoro_onnx import Kokoro, EspeakConfig
 from vosk import Model as VoskModel, KaldiRecognizer, SetLogLevel
 
 # Les valeurs ci-dessous sont les valeurs PAR DÉFAUT. Le fichier config.toml (à côté de ce fichier)
@@ -1963,6 +1963,43 @@ def fetch_unread_mails(acc):
 # =====================================================================================
 #  ÉTAPE 2 : Whisper en serveur permanent
 # =====================================================================================
+def load_vosk(path):
+    """Charge le modèle Vosk. Sous Windows, Vosk ne sait pas ouvrir un chemin qui contient un accent (ex. C:\\Users\\André) : il dit seulement
+    « Failed to create a model ». Dans ce cas on se place un instant dans le dossier du modèle et on lui donne un chemin sans accent (« . »)."""
+    missing = [f for f in ("am/final.mdl", "conf/model.conf", "graph/Gr.fst", "ivector/final.ie") if not os.path.isfile(os.path.join(path, f))]
+    if missing:
+        raise RuntimeError(f"le modèle Vosk est absent ou incomplet dans {path} : relance Installer.bat")
+    if path.isascii(): return VoskModel(path)
+    before = os.getcwd()
+    os.chdir(path)
+    try: return VoskModel(".")
+    finally: os.chdir(before)
+
+
+ESPEAK_COPY_DIR = os.path.join(os.environ.get("ProgramData") or r"C:\ProgramData", "Athena")     # effacé par desinstaller.ps1
+
+def load_kokoro():
+    """Charge Kokoro. Son composant espeak (la prononciation) ne sait pas lire un chemin avec un accent, ou très long, et il ARRÊTE alors
+    tout le programme. Dans ce cas ses données (18 Mo) sont copiées une fois dans un dossier au nom simple."""
+    import espeakng_loader
+    from importlib.metadata import version
+    data = str(espeakng_loader.get_data_path())
+    if not (data.isascii() and len(data) < 200):
+        copy = os.path.join(ESPEAK_COPY_DIR, "espeak-" + version("espeakng-loader"))
+        if not os.path.isfile(os.path.join(copy, "phontab")):
+            try:
+                os.makedirs(ESPEAK_COPY_DIR, exist_ok=True)
+                tmp = copy + f".tmp{os.getpid()}"
+                shutil.copytree(data, os.path.join(tmp, "d"))
+                os.rename(os.path.join(tmp, "d"), copy)             # en dernier : jamais de copie à moitié faite
+                os.rmdir(tmp)
+            except OSError as e:
+                raise RuntimeError(f"le dossier d'Athena contient un accent dans son chemin, et je n'ai pas pu copier les données de la voix "
+                                   f"dans {ESPEAK_COPY_DIR} ({e}). Installe Athena dans un dossier sans accent, par exemple C:\\Athena") from e
+        data = copy
+    return Kokoro(KOKORO_MODEL, KOKORO_VOICES, espeak_config=EspeakConfig(data_path=data))
+
+
 class WhisperService:
     """Garde le modèle Whisper chargé dans un whisper-server local.
     Avant : whisper-cli rechargeait le modèle (~1 Go) à chaque phrase.
@@ -1995,10 +2032,12 @@ class WhisperService:
         try:
             # Sortie redirigée vers un fichier : un PIPE jamais lu finirait par bloquer le serveur.
             self._logf = open(WHISPER_LOG, "w", encoding="utf-8", errors="replace")
+            # Lancé DANS le dossier du modèle avec un nom court : Whisper plante si le chemin contient un accent (ex. C:\\Users\\André).
             self.proc = subprocess.Popen(
-                [WHISPER_SERVER_BIN, "-m", WHISPER_MODEL, "-l", "fr", "-t", str(WHISPER_THREADS),
+                [WHISPER_SERVER_BIN, "-m", os.path.basename(WHISPER_MODEL), "-l", "fr", "-t", str(WHISPER_THREADS),
                  "--host", WHISPER_HOST, "--port", str(WHISPER_PORT)],
-                stdout=self._logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+                stdout=self._logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW,
+                cwd=os.path.dirname(WHISPER_MODEL) or None)
             if not self._atexit_registered:
                 atexit.register(self.shutdown)   # le serveur s'arrête aussi si on ferme la fenêtre
                 self._atexit_registered = True
@@ -2054,16 +2093,25 @@ class WhisperService:
         return " ".join(data.get("text", "").split())
 
     def _transcribe_cli(self, audio):
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            sf.write(f.name, audio, SAMPLE_RATE); tmp = f.name
+        # Fichier temporaire à côté du modèle et noms courts : comme le serveur, whisper-cli ne lit pas un chemin avec un accent.
+        folder = os.path.dirname(os.path.abspath(WHISPER_MODEL))
+        # L'installateur ne met whisper-cli que dans whisper-cpu, à côté du serveur.
+        exe = WHISPER_BIN if os.path.isfile(WHISPER_BIN) else os.path.join(os.path.dirname(WHISPER_SERVER_BIN), "whisper-cli.exe")
+        env = os.environ.copy()
+        env.setdefault("VK_LOADER_LAYERS_DISABLE", "~implicit~")        # comme pour Ollama : un module de capture vidéo le ferait planter
+        tmp = None
         try:
-            r = subprocess.run([WHISPER_BIN, "-m", WHISPER_MODEL, "-f", tmp, "-l", "fr", "-t", str(WHISPER_THREADS), "-nt", "-np"] + (["--prompt", WHISPER_PROMPT] if WHISPER_PROMPT else []), capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, creationflags=_NO_WINDOW)
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as f:
+                tmp = f.name
+                sf.write(f, audio, SAMPLE_RATE, format="WAV", subtype="PCM_16")
+            r = subprocess.run([exe, "-m", os.path.basename(WHISPER_MODEL), "-f", os.path.basename(tmp), "-l", "fr", "-t", str(WHISPER_THREADS), "-nt", "-np"] + (["--prompt", WHISPER_PROMPT] if WHISPER_PROMPT else []),
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, creationflags=_NO_WINDOW, cwd=folder, env=env)
             return r.stdout.strip()
         except Exception as e:
             self._log(f"[Whisper] {e}")
             return ""
         finally:
-            os.unlink(tmp)
+            if tmp: os.unlink(tmp)
 
     def _close_log(self):
         if self._logf:
@@ -2646,9 +2694,9 @@ class AssistantEngine:
             try:
                 self._set_status("Chargement de l'audio...")
                 self.whisper.launch()                              # le modèle Whisper charge pendant que le reste se prépare
-                self.kokoro = Kokoro(KOKORO_MODEL, KOKORO_VOICES)
+                self.kokoro = load_kokoro()
                 SetLogLevel(-1)
-                self.vosk_model = VoskModel(VOSK_MODEL)
+                self.vosk_model = load_vosk(VOSK_MODEL)
                 try:
                     self.vad = SileroVAD(SILERO_MODEL)
                     self._log("[VAD] Silero chargé.")
