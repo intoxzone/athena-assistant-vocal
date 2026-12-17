@@ -28,6 +28,9 @@
 .PARAMETER SansQuestions
     Ne pose pas les questions de configuration (recherche web, micro et sortie audio). Configurer.bat les pose plus tard.
 
+.PARAMETER SansRaccourcis
+    Ne crée pas les raccourcis « Athena » sur le Bureau et dans le menu Démarrer.
+
 .PARAMETER Forcer
     Retélécharge tout, même ce qui est déjà présent.
 
@@ -49,6 +52,7 @@ param(
     [switch]$SansPython,
     [switch]$SansOllama,
     [switch]$SansQuestions,
+    [switch]$SansRaccourcis,
     [switch]$Forcer,
     [string]$ModeleOllama   = 'qwen3.5:9b',
     [string]$VersionWhisper = 'v1.9.2'
@@ -203,6 +207,27 @@ function Install-Programme([string]$Id, [string]$Nom) {
     Write-Info "Installation de $Nom avec winget (accepte si Windows demande une autorisation)…"
     & $Exe install --id $Id -e --source winget --silent --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) { Write-Info ("winget a répondu par le code 0x{0:X8}." -f $LASTEXITCODE) }
+}
+
+# Crée « Athena.lnk » dans $Dossier. Un raccourci du même nom qui mène à une AUTRE installation encore présente n'est pas touché.
+function New-Raccourci([string]$Dossier, [string]$Endroit) {
+    try {
+        if (-not $Dossier -or -not (Test-Path -LiteralPath $Dossier)) { throw 'dossier introuvable' }
+        $Lanceur = Join-Path $Venv 'Scripts\pythonw.exe'
+        $Lien = Join-Path $Dossier 'Athena.lnk'
+        $R = (New-Object -ComObject WScript.Shell).CreateShortcut($Lien)      # ouvre aussi un raccourci existant
+        if ($R.TargetPath -and $R.TargetPath -ne $Lanceur -and (Test-Path -LiteralPath $R.TargetPath)) {
+            Write-Info "Raccourci $Endroit gardé : il mène déjà à $($R.TargetPath)"
+            return
+        }
+        $R.TargetPath       = $Lanceur                                        # sans console
+        $R.Arguments        = '"' + (Join-Path $App 'Athena.pyw') + '"'
+        $R.WorkingDirectory = $App
+        $R.IconLocation     = (Join-Path $App 'assets\athena-qt.ico') + ',0'
+        $R.Description      = 'Athena, assistant vocal local'
+        $R.Save()
+        Write-Ok "Raccourci $Endroit"
+    } catch { Write-Info "Raccourci $Endroit non créé ($($_.Exception.Message)). Athena.bat marche quand même." }     # confort : pas une erreur d'installation
 }
 
 # --- Vérifications de départ -------------------------------------------------------------------
@@ -397,6 +422,17 @@ if ($SansOllama) {
     }
 }
 
+# --- 10. Raccourcis ------------------------------------------------------------------------------
+if ($SansRaccourcis) {
+    Write-Etape 'Raccourcis : sauté (-SansRaccourcis)'
+} elseif (-not (Test-Path (Join-Path $Venv 'Scripts\pythonw.exe'))) {
+    Write-Etape 'Raccourcis : sauté (Python n''est pas installé)'
+} else {
+    Write-Etape 'Raccourcis « Athena »'
+    New-Raccourci ([Environment]::GetFolderPath('Desktop'))  'sur le Bureau'
+    New-Raccourci ([Environment]::GetFolderPath('Programs')) 'dans le menu Démarrer'
+}
+
 # --- Nettoyage et bilan ------------------------------------------------------------------------
 if (Test-Path $Temp) { Remove-Item $Temp -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -441,7 +477,7 @@ if ($Erreurs.Count -eq 0 -and $Manquants -eq 0) {
     if (-not $ConfigFaite) { Write-Host '  - régler la recherche web et l''audio : double-clic sur Configurer.bat ;' }
     Write-Host '  - ouvrir app\config.toml : ta ville et ton prénom ;'
     Write-Host '  - si tu veux les mails ou l''agenda : voir la section « Secrets » du README ;'
-    Write-Host '  - lancer Athena : double-clic sur Athena.bat.'
+    Write-Host '  - lancer Athena : le raccourci « Athena » du Bureau ou du menu Démarrer, ou Athena.bat.'
     exit 0
 } else {
     Write-Host "Installation incomplète : $($Erreurs.Count) erreur(s), $Manquants élément(s) manquant(s)." -ForegroundColor Yellow

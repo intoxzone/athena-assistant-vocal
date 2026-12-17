@@ -99,6 +99,8 @@ Puis, dans le dossier d'Athena :
 - `app/config.toml`, copié depuis `app/config.exemple.toml` ;
 - le modèle Ollama `qwen3.5:9b` (~6,6 Go).
 
+Il crée aussi un raccourci « Athena » sur le Bureau et dans le menu Démarrer.
+
 Compte 8 à 9 Go de téléchargement en tout si rien n'est déjà installé : de quelques minutes à une heure, selon ta connexion. Le script peut être **relancé sans risque** : ce qui est déjà installé est sauté, et un `config.toml` existant n'est jamais écrasé. Si le réseau coupe, relance-le. À la fin, un bilan indique ce qui est en place ou manquant, puis la configuration s'ouvre dans la même fenêtre (les mêmes questions que `Configurer.bat`) :
 
 - **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise seulement Brave et Tavily, dont il demande les clés (Entrée pour passer).
@@ -113,6 +115,7 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 | `-SansOllama` | n'installe pas Ollama et ne télécharge pas le modèle de langage |
 | `-SansPython` | n'installe pas Python, ne crée pas le `venv` et n'installe pas les dépendances |
 | `-SansQuestions` | ne pose pas les questions (recherche web, audio) |
+| `-SansRaccourcis` | ne crée pas les raccourcis du Bureau et du menu Démarrer |
 | `-Forcer` | retélécharge tout, même ce qui est déjà présent (sauf `config.toml`) |
 | `-ModeleOllama "nom:taille"` | autre modèle Ollama que `qwen3.5:9b` |
 | `-VersionWhisper "v1.9.2"` | autre version de whisper.cpp |
@@ -164,9 +167,9 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 
 ### Lancer
 
-- **Normalement** : double-clic sur `Athena.bat`. Les messages vont dans `app/athena.log`.
+- **Normalement** : le raccourci « Athena » du Bureau ou du menu Démarrer, ou un double-clic sur `Athena.bat`. Les messages vont dans `app/athena.log`.
 - **Avec la console** (pour voir les messages en direct) : double-clic sur `app/Athena-console.bat`.
-- **Raccourci sur le Bureau** : clic droit sur `Athena.bat`, « Envoyer vers › Bureau ». Une icône ronde est fournie dans `app/assets/athena-qt.ico`.
+- **Raccourci perdu ?** Relance `Installer.bat` : il le recrée, sans retélécharger ce qui est déjà là. L'icône est dans `app/assets/athena-qt.ico`.
 
 Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo.
 
