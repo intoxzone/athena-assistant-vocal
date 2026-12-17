@@ -71,6 +71,7 @@ Athena/               ← ce dépôt (nom libre)
 ├─ Installer.bat      ← installe tout
 ├─ Configurer.bat     ← règle la recherche web et l'audio
 ├─ Athena.bat         ← lance Athena
+├─ Desinstaller.bat   ← désinstalle tout
 ├─ app/               ← le code et tes réglages (config.toml)
 │
 │  Dossiers créés par l'installateur :
@@ -84,22 +85,21 @@ Athena/               ← ce dépôt (nom libre)
 
 ### Installation automatique (recommandée)
 
-**1. Installe les deux programmes que le script ne peut pas installer à ta place :**
-- **Python 3.12** depuis [python.org](https://www.python.org/downloads/) (ou `winget install Python.Python.3.12`). Une autre version (3.13…) ne convient pas : le script cherche précisément la 3.12.
-- **Ollama** depuis [ollama.com](https://ollama.com) (ou `winget install Ollama.Ollama`).
+**1. Télécharge Athena** : bouton « Code › Download ZIP » de GitHub, puis clic droit sur le ZIP et « Extraire tout » (ou `git clone`). Mets le dossier où tu veux, par exemple `D:\Athena` ; prévois une dizaine de Go en comptant le modèle d'Ollama, qui se range dans ton dossier utilisateur.
 
-**2. Télécharge Athena** : bouton « Code › Download ZIP » de GitHub, puis clic droit sur le ZIP et « Extraire tout » (ou `git clone`). Mets le dossier où tu veux, par exemple `D:\Athena` ; prévois une dizaine de Go en comptant le modèle d'Ollama, qui se range dans ton dossier utilisateur.
+**2. Double-clique sur `Installer.bat`.** Il installe d'abord, avec `winget` (l'installateur de programmes de Windows), ce qui manque sur ton PC ; accepte si Windows demande une autorisation :
+- **Python 3.12** (précisément cette version ; une autre, déjà installée, ne gêne pas) ;
+- **Ollama** (plus de 1 Go) ;
+- les **composants Visual C++** de Microsoft, dont Whisper et la voix ont besoin.
 
-**3. Double-clique sur `Installer.bat`.** Il installe, dans ce même dossier :
+Puis, dans le dossier d'Athena :
 - Whisper : les programmes (version processeur) et le modèle `small` (~190 Mo) ;
 - Kokoro (~340 Mo), Vosk (~40 Mo) et Silero VAD (~2 Mo) ;
 - l'environnement Python `venv/` et les dépendances de `requirements.txt` ;
 - `app/config.toml`, copié depuis `app/config.exemple.toml` ;
 - le modèle Ollama `qwen3.5:9b` (~6,6 Go).
 
-Compte un peu plus de 7 Go de téléchargement en tout : de quelques minutes à une heure, selon ta connexion. Le script peut être **relancé sans risque** : ce qui est déjà installé est sauté, et un `config.toml` existant n'est jamais écrasé. Si le réseau coupe, relance-le. À la fin, un bilan indique ce qui est en place ou manquant.
-
-Avant le bilan, il pose quelques questions :
+Compte 8 à 9 Go de téléchargement en tout si rien n'est déjà installé : de quelques minutes à une heure, selon ta connexion. Le script peut être **relancé sans risque** : ce qui est déjà installé est sauté, et un `config.toml` existant n'est jamais écrasé. Si le réseau coupe, relance-le. À la fin, un bilan indique ce qui est en place ou manquant, puis la configuration s'ouvre dans la même fenêtre (les mêmes questions que `Configurer.bat`) :
 
 - **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise seulement Brave et Tavily, dont il demande les clés (Entrée pour passer).
 - **Audio** : quel micro et quelle sortie utiliser, avec un essai de chacun.
@@ -110,8 +110,8 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 
 | Option | Effet |
 |---|---|
-| `-SansOllama` | ne télécharge pas le modèle de langage |
-| `-SansPython` | ne crée pas le `venv` et n'installe pas les dépendances |
+| `-SansOllama` | n'installe pas Ollama et ne télécharge pas le modèle de langage |
+| `-SansPython` | n'installe pas Python, ne crée pas le `venv` et n'installe pas les dépendances |
 | `-SansQuestions` | ne pose pas les questions (recherche web, audio) |
 | `-Forcer` | retélécharge tout, même ce qui est déjà présent (sauf `config.toml`) |
 | `-ModeleOllama "nom:taille"` | autre modèle Ollama que `qwen3.5:9b` |
@@ -129,6 +129,7 @@ Passe ensuite à la [configuration](#configuration).
 
 **2. Récupère les modèles :**
 
+- **Programmes** : `winget install Python.Python.3.12` et `winget install Microsoft.VCRedist.2015+.x64`.
 - **Ollama** : installe-le depuis [ollama.com](https://ollama.com), puis `ollama pull qwen3.5:9b`.
 - **Whisper** : binaires Windows `whisper-bin-x64.zip` de la version [v1.9.2](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2) de whisper.cpp (les versions 1.9.3 et suivantes n'en fournissent plus), à dézipper de façon que `whisper-server.exe` se trouve directement dans `whisper-cpu/` (le zip contient un dossier `Release` : copie son contenu, pas le dossier lui-même) ; modèle `ggml-small-q5_1.bin` sur [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp), à mettre dans `whisper/`.
 - **Kokoro** : `kokoro-v1.0.onnx` et `voices-v1.0.bin` dans les versions du dépôt [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx).
@@ -168,6 +169,16 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 - **Raccourci sur le Bureau** : clic droit sur `Athena.bat`, « Envoyer vers › Bureau ». Une icône ronde est fournie dans `app/assets/athena-qt.ico`.
 
 Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo.
+
+## Désinstaller
+
+Ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, les modèles, l'environnement Python et les raccourcis. Il demande ensuite s'il doit supprimer aussi :
+- tes réglages, discussions et rappels ;
+- tes clés et mots de passe enregistrés dans Windows ;
+- Ollama et le modèle de langage ;
+- Python 3.12.
+
+Sans réponse de ta part, tout cela est gardé. La liste complète s'affiche avant, et rien n'est supprimé tant que tu n'as pas tapé `SUPPRIMER`. Pour voir la liste sans rien supprimer : `.\Desinstaller.bat -Simulation`. Les autres fichiers rangés dans le même dossier restent en place, et si le code vient d'un `git clone`, il est gardé aussi.
 
 ## Secrets
 
@@ -224,7 +235,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 
 ## Structure du code
 
-À la racine se trouvent les trois fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`). Tout le reste est dans `app/` :
+À la racine se trouvent les quatre fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
 
 | Fichier | Rôle |
 |---|---|
@@ -241,6 +252,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 | `calcul.py` | calculs, conversions d'unités et de devises |
 | `logs.py` | horodatage de la console |
 | `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
+| `desinstaller.ps1` | désinstallateur |
 | `configurer.py` | questions de configuration : recherche web, micro et sortie audio |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
 | `assets/` | icônes de la fenêtre et police d'icônes |

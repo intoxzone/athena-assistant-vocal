@@ -1,13 +1,13 @@
 ﻿<#
 .SYNOPSIS
-    Installe les composants locaux d'Athena : Whisper, Kokoro, Vosk, Silero, l'environnement Python et le modèle Ollama.
+    Installe Athena : Python 3.12, Ollama, les composants Visual C++ (avec winget), puis Whisper, Kokoro, Vosk, Silero, l'environnement Python et le modèle Ollama.
 
 .DESCRIPTION
     Lancé par Installer.bat, qui se trouve dans le dossier racine. Le script crée, dans ce dossier racine (le PARENT de « app »),
     l'arborescence attendue par Athena :
 
         Athena\
-        ├─ Installer.bat, Configurer.bat, Athena.bat
+        ├─ Installer.bat, Configurer.bat, Athena.bat, Desinstaller.bat
         ├─ app\            ← le code (là où se trouve ce script)
         ├─ venv\           ← environnement Python 3.12
         ├─ whisper\        ← ggml-small-q5_1.bin (+ whisper-cli.exe, repli)
@@ -20,10 +20,10 @@
     Environ 900 Mo à télécharger (sans compter le modèle Ollama, ~6,6 Go).
 
 .PARAMETER SansPython
-    Ne crée pas le venv et n'installe pas les dépendances Python.
+    N'installe pas Python, ne crée pas le venv et n'installe pas les dépendances Python.
 
 .PARAMETER SansOllama
-    Ne télécharge pas le modèle de langage avec Ollama.
+    N'installe pas Ollama et ne télécharge pas le modèle de langage.
 
 .PARAMETER SansQuestions
     Ne pose pas les questions de configuration (recherche web, micro et sortie audio). Configurer.bat les pose plus tard.
@@ -134,6 +134,77 @@ function Get-Archive([string]$Url, [string]$Nom) {
     return $Extrait
 }
 
+# Lance une commande sans montrer ses messages d'erreur. Avec 'Stop', PowerShell 5.1 ARRÊTERAIT le script au moindre texte
+# écrit par un programme sur sa sortie d'erreur redirigée, même un simple avertissement.
+function Invoke-Discret([scriptblock]$Bloc) {
+    $ErrorActionPreference = 'Continue'
+    try { & $Bloc 2>$null } catch { }
+}
+
+# Python 3.12 (64 bits) : là où son installateur s'est enregistré, puis les dossiers habituels, puis le lanceur « py ».
+# La commande « python » seule n'est pas utilisée : sous Windows, elle ouvre souvent le Microsoft Store.
+function Find-Python {
+    $Pistes = @()
+    foreach ($R in 'HKCU:\Software\Python\PythonCore\3.12\InstallPath', 'HKLM:\Software\Python\PythonCore\3.12\InstallPath') {
+        $Cle = Get-ItemProperty $R -ErrorAction SilentlyContinue
+        if ($Cle) {
+            $Pistes += $Cle.ExecutablePath
+            if ($Cle.'(default)') { $Pistes += Join-Path $Cle.'(default)' 'python.exe' }
+        }
+    }
+    $Pistes += Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+    $Pistes += Join-Path $env:ProgramFiles 'Python312\python.exe'
+    $Py = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($Py) { $Pistes += Invoke-Discret { & $Py.Source -3.12 -c 'import sys;print(sys.executable)' } }
+    foreach ($P in $Pistes) {
+        if (-not $P -or -not (Test-Path -LiteralPath $P -PathType Leaf)) { continue }
+        if ("$(Invoke-Discret { & $P -c 'import sys;print(sys.version_info[:2]==(3,12) and sys.maxsize>2**32)' })".Trim() -eq 'True') { return $P }
+    }
+}
+
+# Ollama : PATH de cette fenêtre, PATH enregistré dans Windows (une fenêtre ouverte avant l'installation ne le voit pas),
+# dossier habituel, liste des programmes installés, puis Ollama déjà lancé.
+function Find-Ollama {
+    $Pistes = @()
+    $Cmd = Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($Cmd) { $Pistes += $Cmd.Source }
+    $Pistes += Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    $Pistes += Join-Path $env:ProgramFiles 'Ollama\ollama.exe'
+    foreach ($Portee in 'User', 'Machine') {
+        foreach ($D in ([string][Environment]::GetEnvironmentVariable('Path', $Portee)) -split ';') {
+            if ($D.Trim(' "')) { $Pistes += $D.Trim(' "').TrimEnd('\') + '\ollama.exe' }
+        }
+    }
+    foreach ($R in 'HKCU:', 'HKLM:') {
+        Get-ItemProperty "$R\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Ollama*' -and $_.PSObject.Properties['InstallLocation'] -and $_.InstallLocation } |
+            ForEach-Object { $Pistes += $_.InstallLocation.Trim('"').TrimEnd('\') + '\ollama.exe' }
+    }
+    Get-Process ollama -ErrorAction SilentlyContinue | ForEach-Object { $Pistes += $_.Path }
+    foreach ($P in $Pistes) { if ($P -and (Test-Path -LiteralPath $P -PathType Leaf)) { return $P } }
+}
+
+# Whisper et la détection de parole ont besoin de ces bibliothèques, absentes d'un Windows neuf.
+function Test-VisualC {
+    foreach ($D in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll') {
+        if (-not (Test-Path (Join-Path $env:SystemRoot "System32\$D"))) { return $false }
+    }
+    return $true
+}
+
+# Installe un programme avec winget. Ne retourne rien : c'est à l'appelant de vérifier que le programme est bien là.
+function Install-Programme([string]$Id, [string]$Nom) {
+    $Winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    $Exe = if ($Winget) { $Winget.Source } else { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe' }
+    if (-not (Test-Path $Exe)) {
+        Write-Info 'winget est introuvable : installe « Programme d''installation d''application » depuis le Microsoft Store.'
+        return
+    }
+    Write-Info "Installation de $Nom avec winget (accepte si Windows demande une autorisation)…"
+    & $Exe install --id $Id -e --source winget --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { Write-Info ("winget a répondu par le code 0x{0:X8}." -f $LASTEXITCODE) }
+}
+
 # --- Vérifications de départ -------------------------------------------------------------------
 Write-Host ''
 Write-Host 'Installation d''Athena' -ForegroundColor White
@@ -154,6 +225,38 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
 Write-Etape 'Création des dossiers'
 foreach ($D in $Dossiers.Values) { New-Item -ItemType Directory -Force -Path $D | Out-Null }
 Write-Ok "Dossiers prêts dans $Racine"
+
+# --- Programmes nécessaires : Python, Ollama, Visual C++ ------------------------------------------
+Write-Etape 'Programmes nécessaires'
+$PythonExe = $null
+$OllamaExe = $null
+if (-not $SansPython) {
+    $PythonExe = Find-Python
+    if ($PythonExe) { Write-Passe 'Python 3.12' }
+    else {
+        Install-Programme 'Python.Python.3.12' 'Python 3.12'
+        $PythonExe = Find-Python
+        if ($PythonExe) { Write-Ok 'Python 3.12 installé' }
+        else { Write-Echec 'Python 3.12 n''a pas pu être installé : installe-le depuis https://www.python.org/downloads/release/python-31210/, puis relance ce script.' }
+    }
+}
+if (-not $SansOllama) {
+    $OllamaExe = Find-Ollama
+    if ($OllamaExe) { Write-Passe 'Ollama' }
+    else {
+        Install-Programme 'Ollama.Ollama' 'Ollama (plus de 1 Go, patiente)'
+        $OllamaExe = Find-Ollama
+        if ($OllamaExe) { Write-Ok 'Ollama installé' }
+        else { Write-Echec 'Ollama est introuvable après son installation : installe-le depuis https://ollama.com avec ton compte Windows habituel (pas un autre compte administrateur), puis relance ce script.' }
+    }
+    if ($OllamaExe) { Write-Info "Emplacement : $OllamaExe" }
+}
+if (Test-VisualC) { Write-Passe 'Composants Visual C++' }
+else {
+    Install-Programme 'Microsoft.VCRedist.2015+.x64' 'Visual C++ (composants de Microsoft)'
+    if (Test-VisualC) { Write-Ok 'Composants Visual C++ installés' }
+    else { Write-Echec 'Les composants Visual C++ manquent (la voix ne marchera pas) : installe https://aka.ms/vs/17/release/vc_redist.x64.exe, puis relance ce script.' }
+}
 
 # --- 2. Whisper (programmes) -------------------------------------------------------------------
 Write-Etape 'Whisper : programmes (whisper.cpp, version processeur)'
@@ -232,12 +335,9 @@ if ($SansPython) {
         if ((Test-Path $VenvPython) -and -not $Forcer) {
             Write-Passe 'venv'
         } else {
-            $Py = Get-Command py.exe -ErrorAction SilentlyContinue
-            if (-not $Py) { throw 'le lanceur « py » est introuvable : installe Python 3.12 depuis python.org (ou « winget install Python.Python.3.12 »)' }
-            & $Py.Source -3.12 -c 'import sys' 2>$null
-            if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 est introuvable : installe-le depuis python.org (ou « winget install Python.Python.3.12 »)' }
+            if (-not $PythonExe) { throw 'venv impossible à créer sans Python 3.12' }
             Write-Info 'Création du venv…'
-            & $Py.Source -3.12 -m venv $Venv
+            & $PythonExe -m venv $Venv
             if ($LASTEXITCODE -ne 0) { throw 'la création du venv a échoué' }
             Write-Ok 'venv créé'
         }
@@ -266,26 +366,25 @@ if ($SansOllama) {
     Write-Etape 'Ollama : sauté (-SansOllama)'
 } else {
     Write-Etape "Ollama : modèle $ModeleOllama (~6,6 Go)"
-    $Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
-    $OllamaExe = if ($Ollama) { $Ollama.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' }
-    if (-not (Test-Path $OllamaExe)) {
-        Write-Echec 'Ollama n''est pas installé : télécharge-le sur https://ollama.com (ou « winget install Ollama.Ollama »), puis relance ce script.'
+    if (-not $OllamaExe) {
+        Write-Echec "Modèle $ModeleOllama non téléchargé : Ollama manque."
     } else {
         try {
-            # Le serveur doit tourner pour « ollama list » et « ollama pull »
+            # Le serveur doit tourner. 127.0.0.1 et pas « localhost » : Windows essaie d'abord IPv6, ce qui peut dépasser le délai.
+            $Adresse = 'http://127.0.0.1:11434'
             $EnMarche = $false
-            try { Invoke-WebRequest -Uri 'http://localhost:11434' -UseBasicParsing -TimeoutSec 2 | Out-Null; $EnMarche = $true } catch {}
-            if (-not $EnMarche) {
-                Write-Info 'Démarrage du serveur Ollama…'
-                Start-Process -FilePath $OllamaExe -ArgumentList 'serve' -WindowStyle Hidden
-                for ($i = 0; $i -lt 30 -and -not $EnMarche; $i++) {
-                    Start-Sleep -Milliseconds 500
-                    try { Invoke-WebRequest -Uri 'http://localhost:11434' -UseBasicParsing -TimeoutSec 2 | Out-Null; $EnMarche = $true } catch {}
+            for ($i = 0; $i -lt 60 -and -not $EnMarche; $i++) {
+                try { Invoke-WebRequest -Uri $Adresse -UseBasicParsing -TimeoutSec 3 | Out-Null; $EnMarche = $true } catch {}
+                if ($EnMarche) { break }
+                if ($i -eq 5) {     # quelques secondes de patience : juste après son installation, Ollama se lance tout seul
+                    Write-Info 'Démarrage du serveur Ollama…'
+                    Start-Process -FilePath $OllamaExe -ArgumentList 'serve' -WindowStyle Hidden
                 }
-                if (-not $EnMarche) { throw 'le serveur Ollama ne répond pas sur http://localhost:11434' }
+                Start-Sleep -Milliseconds 700
             }
-            $Liste = & $OllamaExe list 2>$null | Out-String
-            if (($Liste -match [regex]::Escape($ModeleOllama)) -and -not $Forcer) {
+            if (-not $EnMarche) { throw "le serveur Ollama ne répond pas sur $Adresse : lance Ollama depuis le menu Démarrer, puis relance ce script" }
+            $Noms = @((Invoke-RestMethod -Uri "$Adresse/api/tags" -TimeoutSec 15).models | ForEach-Object { $_.name })
+            if (($Noms -contains $ModeleOllama -or $Noms -contains "${ModeleOllama}:latest") -and -not $Forcer) {
                 Write-Passe $ModeleOllama
             } else {
                 & $OllamaExe pull $ModeleOllama
@@ -296,22 +395,6 @@ if ($SansOllama) {
             Write-Echec "Ollama : $($_.Exception.Message)"
         }
     }
-}
-
-# --- 10. Questions : recherche web et audio ------------------------------------------------------
-$ConfigPython = Join-Path $Venv 'Scripts\python.exe'
-$ConfigFaite  = $false
-if ($SansQuestions) {
-    Write-Etape 'Recherche web et audio : sauté (-SansQuestions)'
-} elseif (-not (Test-Path $ConfigPython)) {
-    Write-Etape 'Recherche web et audio : sauté (Python n''est pas installé)'
-} elseif ([Console]::IsInputRedirected) {
-    Write-Etape 'Recherche web et audio : sauté (pas de clavier)'
-} else {
-    Write-Etape 'Recherche web et audio : quelques questions'
-    & $ConfigPython (Join-Path $App 'configurer.py') '--installation'
-    if ($LASTEXITCODE -eq 0) { $ConfigFaite = $true }
-    else { Write-Info 'Réglages incomplets : tu pourras reprendre avec Configurer.bat.' }   # pas une erreur d'installation
 }
 
 # --- Nettoyage et bilan ------------------------------------------------------------------------
@@ -332,6 +415,22 @@ $Manquants = 0
 foreach ($Nom in $Attendus.Keys) {
     if (Test-Path $Attendus[$Nom]) { Write-Host "    [OK]       $Nom" -ForegroundColor Green }
     else { Write-Host "    [MANQUANT] $Nom" -ForegroundColor Red; $Manquants++ }
+}
+
+# --- Pour finir : Configurer.bat (recherche web et audio) ------------------------------------------------------
+$ConfigPython = Join-Path $Venv 'Scripts\python.exe'
+$ConfigFaite  = $false
+if ($SansQuestions) {
+    Write-Etape 'Recherche web et audio : sauté (-SansQuestions)'
+} elseif (-not (Test-Path $ConfigPython)) {
+    Write-Etape 'Recherche web et audio : sauté (Python n''est pas installé)'
+} elseif ([Console]::IsInputRedirected) {
+    Write-Etape 'Recherche web et audio : sauté (pas de clavier)'
+} else {
+    Write-Etape 'Recherche web et audio : quelques questions'
+    & $ConfigPython (Join-Path $App 'configurer.py') '--installation'
+    if ($LASTEXITCODE -eq 0) { $ConfigFaite = $true }
+    else { Write-Info 'Réglages incomplets : tu pourras reprendre avec Configurer.bat.' }   # pas une erreur d'installation
 }
 
 Write-Host ''

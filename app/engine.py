@@ -1,4 +1,4 @@
-import subprocess, tempfile, os, io, time, threading, queue, re, datetime, json, unicodedata, atexit, collections, tomllib
+import subprocess, tempfile, os, io, time, threading, queue, re, datetime, json, unicodedata, atexit, collections, tomllib, shutil
 import socket, ipaddress, imaplib, ssl, email, html
 from email import policy
 from email.utils import parseaddr, parsedate_to_datetime
@@ -1123,16 +1123,48 @@ def ollama_reachable(timeout=2):
         return False
 
 
+def find_ollama():
+    """Chemin d'ollama.exe : réglage `ollama_exe` (ou emplacement habituel), sinon le PATH, celui enregistré dans Windows (un programme ouvert
+    avant l'installation d'Ollama ne le voit pas) et la liste des programmes installés. "" si introuvable, ou si le réglage est vide (= jamais)."""
+    exe = (OLLAMA_EXE or "").strip()
+    if not exe or os.path.isfile(exe): return exe
+    pistes = [shutil.which("ollama.exe")]
+    if os.environ.get("ProgramFiles"): pistes.append(os.path.join(os.environ["ProgramFiles"], "Ollama", "ollama.exe"))
+    try:
+        import winreg
+        racines = (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)
+        def lire(cle, nom):
+            try: return str(winreg.QueryValueEx(cle, nom)[0])
+            except OSError: return ""
+        for racine, chemin in zip(racines, ("Environment", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+            try:
+                with winreg.OpenKey(racine, chemin) as cle: dossiers = lire(cle, "Path").split(";")
+            except OSError: continue
+            pistes += [os.path.join(os.path.expandvars(d.strip(' "')), "ollama.exe") for d in dossiers if d.strip(' "')]
+        for racine in racines:
+            try:
+                with winreg.OpenKey(racine, r"Software\Microsoft\Windows\CurrentVersion\Uninstall") as cle:
+                    for i in range(winreg.QueryInfoKey(cle)[0]):
+                        try:
+                            with winreg.OpenKey(cle, winreg.EnumKey(cle, i)) as prog:
+                                dossier = lire(prog, "InstallLocation").strip('" ') if lire(prog, "DisplayName").startswith("Ollama") else ""
+                        except OSError: continue
+                        if dossier: pistes.append(os.path.join(dossier, "ollama.exe"))
+            except OSError: continue
+    except ImportError: pass
+    return next((p for p in pistes if p and os.path.isfile(p)), "")
+
+
 def ensure_ollama(log=print, status=None, wait=30.0):
     """Si Ollama ne répond pas, lance SEULEMENT son serveur (`ollama serve`, caché : ni l'application de la barre des tâches,
     ni fenêtre) et attend qu'il soit prêt. Retourne True si Ollama répond. Ne lance rien si l'adresse n'est pas locale."""
     if ollama_reachable(): return True
-    exe = (OLLAMA_EXE or "").strip()
+    exe = find_ollama()
     if (urlparse(OLLAMA_URL).hostname or "") not in ("localhost", "127.0.0.1", "::1"):
         log("[Ollama] Serveur distant injoignable : pas de lancement automatique.")
         return False
     if not exe or not os.path.isfile(exe):
-        log(f"[Ollama] Non lancé et exécutable introuvable ({exe or 'llm.ollama_exe vide'}) : lance Ollama toi-même.")
+        log(f"[Ollama] Non lancé et exécutable introuvable ({OLLAMA_EXE or 'llm.ollama_exe vide'}) : lance Ollama toi-même.")
         return False
     if status: status("Démarrage d'Ollama...")
     log("[Ollama] Pas lancé : démarrage du serveur (ollama serve, sans interface)...")
