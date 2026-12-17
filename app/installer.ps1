@@ -17,7 +17,7 @@
         └─ silero\         ← silero_vad.onnx
 
     Le script peut être relancé sans risque : ce qui est déjà installé est sauté.
-    Environ 900 Mo à télécharger (sans compter le modèle Ollama, ~6,6 Go).
+    Environ 900 Mo à télécharger (sans compter le modèle Ollama, 3,3 ou 6,6 Go).
 
 .PARAMETER SansPython
     N'installe pas Python, ne crée pas le venv et n'installe pas les dépendances Python.
@@ -35,7 +35,8 @@
     Retélécharge tout, même ce qui est déjà présent.
 
 .PARAMETER ModeleOllama
-    Modèle à récupérer avec « ollama pull » (par défaut qwen3.5:9b).
+    Modèle à récupérer avec « ollama pull ». Par défaut : celui de config.toml s'il existe déjà ; sinon qwen3.5:9b avec 8 Go de mémoire
+    graphique ou plus, et une question en dessous (qwen3.5:4b conseillé).
 
 .PARAMETER VersionWhisper
     Version de whisper.cpp à installer, par exemple « v1.8.2 ». Par défaut : v1.9.2, la version testée avec Athena.
@@ -54,7 +55,7 @@ param(
     [switch]$SansQuestions,
     [switch]$SansRaccourcis,
     [switch]$Forcer,
-    [string]$ModeleOllama   = 'qwen3.5:9b',
+    [string]$ModeleOllama   = '',
     [string]$VersionWhisper = 'v1.9.2'
 )
 
@@ -138,6 +139,54 @@ function Get-Archive([string]$Url, [string]$Nom) {
     return $Extrait
 }
 
+# Mémoire de la plus grosse carte graphique présente, en Go (0 = inconnue). Lue dans le registre : Win32_VideoController plafonne à 4 Go.
+function Get-MemoireGraphique {
+    $Max = 0.0
+    $Presentes = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    foreach ($C in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue) {
+        $V = Get-ItemProperty -LiteralPath $C.PSPath -ErrorAction SilentlyContinue
+        if (-not $V -or $Presentes -notcontains $V.DriverDesc) { continue }      # trace d'une ancienne carte retirée du PC
+        $O = $V.'HardwareInformation.qwMemorySize'
+        if ($O -and ($O / 1GB) -gt $Max) { $Max = $O / 1GB }
+    }
+    return [math]::Round($Max, 1)
+}
+
+# Modèle indiqué dans un config.toml, section [llm] ('' si absent).
+function Get-ModeleConfig([string]$Fichier) {
+    $Section = ''
+    foreach ($L in [IO.File]::ReadAllLines($Fichier)) {
+        if ($L -match '^\s*\[([^\]]+)\]') { $Section = $Matches[1] }
+        elseif ($Section -eq 'llm' -and $L -match '^\s*modele\s*=\s*["'']([^"'']+)["'']') { return $Matches[1] }
+    }
+    return ''
+}
+
+# Change seulement la ligne « modele = ... » de la section [llm] (commentaires et fins de ligne gardés, UTF-8 sans BOM : Athena l'exige).
+function Set-ModeleConfig([string]$Fichier, [string]$Nom) {
+    $Texte = [IO.File]::ReadAllText($Fichier)
+    $Neuf  = ([regex]'(?ms)(^\[llm\].*?^modele\s*=\s*)"[^"\r\n]*"').Replace($Texte, ('${1}"' + $Nom + '"'), 1)
+    [IO.File]::WriteAllText($Fichier, $Neuf, (New-Object Text.UTF8Encoding($false)))
+    if ((Get-ModeleConfig $Fichier) -ne $Nom) { throw "le modèle n'a pas pu être écrit dans config.toml" }
+}
+
+# Choix du modèle selon la carte graphique : pas de question s'il n'y a pas d'hésitation.
+function Select-Modele([double]$Go, [bool]$Clavier) {
+    if ($Go -ge 7.5) {
+        Write-Ok "$Go Go de mémoire graphique : modèle complet, qwen3.5:9b"
+        return 'qwen3.5:9b'
+    }
+    if ($Go -ge 1) { Write-Info "Ta carte graphique a $Go Go de mémoire : c'est peu pour le modèle complet, qui en demande 8." }
+    else { Write-Info 'Je n''ai pas trouvé de carte graphique avec sa propre mémoire : les réponses seront lentes.' }
+    Write-Info '  1. qwen3.5:4b (conseillé) : ~3,3 Go à télécharger, plus rapide, mais se trompe plus souvent, surtout en résumant les mails'
+    Write-Info '  2. qwen3.5:9b : ~6,6 Go à télécharger, plus fiable, mais lent sur ce PC'
+    $Rep = ''
+    if ($Clavier) { do { $Rep = "$(Read-Host '    Ton choix : 1 ou 2 (Entrée = 1)')".Trim() } while ($Rep -notin '', '1', '2') }
+    $Choix = if ($Rep -eq '2') { 'qwen3.5:9b' } else { 'qwen3.5:4b' }
+    Write-Ok "Modèle retenu : $Choix (pour changer plus tard : « modele » dans app\config.toml, puis relance Installer.bat)"
+    return $Choix
+}
+
 # Lance une commande sans montrer ses messages d'erreur. Avec 'Stop', PowerShell 5.1 ARRÊTERAIT le script au moindre texte
 # écrit par un programme sur sa sortie d'erreur redirigée, même un simple avertissement.
 function Invoke-Discret([scriptblock]$Bloc) {
@@ -186,6 +235,29 @@ function Find-Ollama {
     }
     Get-Process ollama -ErrorAction SilentlyContinue | ForEach-Object { $Pistes += $_.Path }
     foreach ($P in $Pistes) { if ($P -and (Test-Path -LiteralPath $P -PathType Leaf)) { return $P } }
+}
+
+# Démarrage d'Ollama avec Windows. Son application (fenêtre + icône près de l'horloge) s'y inscrit toute seule, mais Athena n'en a pas besoin :
+# elle lance elle-même le serveur, sans fenêtre. On utilise l'interrupteur de Windows (Gestionnaire des tâches > Applications de démarrage) :
+# il tient même si Ollama recrée son raccourci, et l'utilisateur peut le réactiver là. Le premier octet est impair = désactivé.
+$CleDemarrage = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+function Test-OllamaAuDemarrage {
+    if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'Ollama.lnk'))) { return $false }
+    $V = (Get-ItemProperty $CleDemarrage -ErrorAction SilentlyContinue).'Ollama.lnk'
+    return -not ($V -and ($V[0] -band 1))
+}
+function Disable-ApplicationOllama([int]$Attente) {
+    try {
+        if (-not (Test-Path $CleDemarrage)) { New-Item $CleDemarrage -Force | Out-Null }
+        New-ItemProperty $CleDemarrage -Name 'Ollama.lnk' -PropertyType Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Force | Out-Null
+        # Juste après son installation, l'application met quelques secondes à s'ouvrir.
+        for ($i = 0; $i -lt $Attente -and -not (Get-Process 'ollama app' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+        if (Get-Process 'ollama app' -ErrorAction SilentlyContinue) {
+            Start-Sleep 2
+            Get-Process 'ollama app', 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+        Write-Ok 'Ollama ne s''ouvrira plus tout seul : Athena le lance en arrière-plan quand elle en a besoin'
+    } catch { Write-Info "Ollama s'ouvrira avec Windows ($($_.Exception.Message)). Tu peux le désactiver dans le Gestionnaire des tâches > Applications de démarrage." }
 }
 
 # Whisper et la détection de parole ont besoin de ces bibliothèques, absentes d'un Windows neuf.
@@ -251,6 +323,24 @@ Write-Etape 'Création des dossiers'
 foreach ($D in $Dossiers.Values) { New-Item -ItemType Directory -Force -Path $D | Out-Null }
 Write-Ok "Dossiers prêts dans $Racine"
 
+# --- Modèle de langage : choisi avant les longs téléchargements ------------------------------------
+$Config = Join-Path $App 'config.toml'
+$ConfigExistante = Test-Path $Config
+if ($ModeleOllama -and $ModeleOllama -notmatch '^[\w./:-]+$') {
+    Write-Host "Nom de modèle invalide : $ModeleOllama" -ForegroundColor Red
+    exit 1
+}
+if (-not $SansOllama) { Write-Etape 'Modèle de langage' }
+if ($ModeleOllama) {
+    if (-not $SansOllama) { Write-Ok "$ModeleOllama (demandé avec -ModeleOllama)" }
+    if ($ConfigExistante -and (Get-ModeleConfig $Config) -ne $ModeleOllama) { Write-Info 'Ton config.toml n''est pas modifié : pour utiliser ce modèle, change « modele » dans la section [llm].' }
+} elseif ($ConfigExistante) {
+    $ModeleOllama = Get-ModeleConfig $Config
+    if (-not $ModeleOllama) { $ModeleOllama = 'qwen3.5:9b' }                # ligne retirée : valeur par défaut d'Athena
+    if (-not $SansOllama) { Write-Ok "$ModeleOllama (choisi dans config.toml)" }
+} elseif ($SansOllama) { $ModeleOllama = 'qwen3.5:9b' }
+else { $ModeleOllama = Select-Modele (Get-MemoireGraphique) (-not $SansQuestions -and -not [Console]::IsInputRedirected) }
+
 # --- Programmes nécessaires : Python, Ollama, Visual C++ ------------------------------------------
 Write-Etape 'Programmes nécessaires'
 $PythonExe = $null
@@ -267,11 +357,18 @@ if (-not $SansPython) {
 }
 if (-not $SansOllama) {
     $OllamaExe = Find-Ollama
-    if ($OllamaExe) { Write-Passe 'Ollama' }
+    if ($OllamaExe) {
+        Write-Passe 'Ollama'
+        # Ollama était là avant Athena : il sert peut-être à autre chose, on demande.
+        if ((Test-OllamaAuDemarrage) -and -not $SansQuestions -and -not [Console]::IsInputRedirected) {
+            Write-Info 'Ollama s''ouvre avec Windows. Athena n''en a pas besoin : elle le lance elle-même, sans fenêtre.'
+            if ("$(Read-Host '    Ne plus l''ouvrir avec Windows ? Réponds non si un autre programme s''en sert (o/N)')" -match '^\s*(o|oui|y|yes)\s*$') { Disable-ApplicationOllama 0 }
+        }
+    }
     else {
         Install-Programme 'Ollama.Ollama' 'Ollama (plus de 1 Go, patiente)'
         $OllamaExe = Find-Ollama
-        if ($OllamaExe) { Write-Ok 'Ollama installé' }
+        if ($OllamaExe) { Write-Ok 'Ollama installé'; Disable-ApplicationOllama 15 }
         else { Write-Echec 'Ollama est introuvable après son installation : installe-le depuis https://ollama.com avec ton compte Windows habituel (pas un autre compte administrateur), puis relance ce script.' }
     }
     if ($OllamaExe) { Write-Info "Emplacement : $OllamaExe" }
@@ -378,19 +475,19 @@ if ($SansPython) {
 
 # --- 8. Configuration --------------------------------------------------------------------------
 Write-Etape 'Configuration'
-$Config = Join-Path $App 'config.toml'
-if (Test-Path $Config) {
+if ($ConfigExistante) {
     Write-Passe 'config.toml'   # jamais écrasé, même avec -Forcer : il contient tes réglages
 } else {
     Copy-Item (Join-Path $App 'config.exemple.toml') $Config
-    Write-Ok 'config.toml créé à partir de config.exemple.toml'
+    try { Set-ModeleConfig $Config $ModeleOllama } catch { Write-Echec "Configuration : $($_.Exception.Message). Écris modele = ""$ModeleOllama"" dans la section [llm]." }
+    Write-Ok "config.toml créé à partir de config.exemple.toml (modèle : $ModeleOllama)"
 }
 
 # --- 9. Ollama ---------------------------------------------------------------------------------
 if ($SansOllama) {
     Write-Etape 'Ollama : sauté (-SansOllama)'
 } else {
-    Write-Etape "Ollama : modèle $ModeleOllama (~6,6 Go)"
+    Write-Etape "Ollama : téléchargement du modèle $ModeleOllama"
     if (-not $OllamaExe) {
         Write-Echec "Modèle $ModeleOllama non téléchargé : Ollama manque."
     } else {
@@ -403,6 +500,7 @@ if ($SansOllama) {
                 if ($EnMarche) { break }
                 if ($i -eq 5) {     # quelques secondes de patience : juste après son installation, Ollama se lance tout seul
                     Write-Info 'Démarrage du serveur Ollama…'
+                    $env:VK_LOADER_LAYERS_DISABLE = '~implicit~'     # sans les modules de capture vidéo, qui peuvent faire planter Ollama (voir engine.py)
                     Start-Process -FilePath $OllamaExe -ArgumentList 'serve' -WindowStyle Hidden
                 }
                 Start-Sleep -Milliseconds 700

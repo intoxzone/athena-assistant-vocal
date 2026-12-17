@@ -1180,6 +1180,9 @@ def ensure_ollama(log=print, status=None, wait=30.0):
     env = dict(os.environ)
     models_dir = get_secret("OLLAMA_MODELS")            # dossier des modèles (D:\Athena\ollama\models) : relu dans le registre si le raccourci ne l'a pas reçu
     if models_dir: env["OLLAMA_MODELS"] = models_dir
+    # Les logiciels de capture et de surcouche (Mirillis Action!, OBS, Steam...) s'ajoutent à TOUS les programmes Vulkan, donc aussi à Ollama : Action!
+    # faisait planter le pilote AMD au chargement du modèle (erreur 0xc0000005). Ollama n'en a pas besoin : on les écarte pour ce serveur seulement.
+    env.setdefault("VK_LOADER_LAYERS_DISABLE", "~implicit~")
     try:
         subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=flags, startupinfo=startup, close_fds=True, env=env)

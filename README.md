@@ -60,7 +60,8 @@ Les outils (mails, agenda, emploi, pages web, documents, routine) sont déclench
 - **Windows 10/11 uniquement** (registre Windows, lanceurs `.bat`, démarrage d'Ollama).
 - **Python 3.12** (le fichier de configuration utilise `tomllib`).
 - Testé sur : Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT **8 Go**. Le modèle de 9 milliards de paramètres occupe environ 6,4 Go de VRAM : sur une carte de 8 Go, c'est la ressource critique. Whisper tourne donc volontairement sur le processeur pour laisser toute la VRAM au modèle.
-- Avec une autre carte, change `modele` et `taille_contexte` dans la section `[llm]` de la configuration.
+- **Carte plus petite, ou pas de carte** : le modèle `qwen3.5:4b` demande environ 3,6 Go de mémoire graphique. Il se trompe plus souvent, surtout en résumant les mails. Sans carte graphique, compte une quinzaine de secondes pour une réponse courte sur un bon processeur.
+- Pour changer de modèle : `modele` dans la section `[llm]` de `app/config.toml`, puis relance `Installer.bat` pour le télécharger.
 
 ## Installation
 
@@ -89,7 +90,7 @@ Athena/               ← ce dépôt (nom libre)
 
 **2. Double-clique sur `Installer.bat`.** Il installe d'abord, avec `winget` (l'installateur de programmes de Windows), ce qui manque sur ton PC ; accepte si Windows demande une autorisation :
 - **Python 3.12** (précisément cette version ; une autre, déjà installée, ne gêne pas) ;
-- **Ollama** (plus de 1 Go) ;
+- **Ollama** (plus de 1 Go), réglé pour ne pas s'ouvrir avec Windows : Athena le lance elle-même. Si tu l'avais déjà, l'installateur te demande avant d'y toucher ;
 - les **composants Visual C++** de Microsoft, dont Whisper et la voix ont besoin.
 
 Puis, dans le dossier d'Athena :
@@ -97,7 +98,7 @@ Puis, dans le dossier d'Athena :
 - Kokoro (~340 Mo), Vosk (~40 Mo) et Silero VAD (~2 Mo) ;
 - l'environnement Python `venv/` et les dépendances de `requirements.txt` ;
 - `app/config.toml`, copié depuis `app/config.exemple.toml` ;
-- le modèle Ollama `qwen3.5:9b` (~6,6 Go).
+- le modèle de langage : `qwen3.5:9b` (~6,6 Go) si ta carte graphique a 8 Go de mémoire ou plus. En dessous, il te laisse choisir et conseille `qwen3.5:4b` (~3,3 Go), plus rapide mais moins fiable.
 
 Il crée aussi un raccourci « Athena » sur le Bureau et dans le menu Démarrer.
 
@@ -117,7 +118,7 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 | `-SansQuestions` | ne pose pas les questions (recherche web, audio) |
 | `-SansRaccourcis` | ne crée pas les raccourcis du Bureau et du menu Démarrer |
 | `-Forcer` | retélécharge tout, même ce qui est déjà présent (sauf `config.toml`) |
-| `-ModeleOllama "nom:taille"` | autre modèle Ollama que `qwen3.5:9b` |
+| `-ModeleOllama "nom:taille"` | impose un modèle Ollama, sans regarder la carte graphique |
 | `-VersionWhisper "v1.9.2"` | autre version de whisper.cpp |
 
 Les versions des composants sont **volontairement figées** sur celles qui ont été testées : whisper.cpp **v1.9.2** (les versions 1.9.3 et suivantes ne publient plus de binaires Windows) et Silero VAD **v6.2.3**. Le détail est dans `app/installer.ps1`.
@@ -133,7 +134,7 @@ Passe ensuite à la [configuration](#configuration).
 **2. Récupère les modèles :**
 
 - **Programmes** : `winget install Python.Python.3.12` et `winget install Microsoft.VCRedist.2015+.x64`.
-- **Ollama** : installe-le depuis [ollama.com](https://ollama.com), puis `ollama pull qwen3.5:9b`.
+- **Ollama** : installe-le depuis [ollama.com](https://ollama.com), puis `ollama pull qwen3.5:9b` (ou `qwen3.5:4b` avec moins de 8 Go de mémoire graphique, à indiquer aussi dans `config.toml`).
 - **Whisper** : binaires Windows `whisper-bin-x64.zip` de la version [v1.9.2](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2) de whisper.cpp (les versions 1.9.3 et suivantes n'en fournissent plus), à dézipper de façon que `whisper-server.exe` se trouve directement dans `whisper-cpu/` (le zip contient un dossier `Release` : copie son contenu, pas le dossier lui-même) ; modèle `ggml-small-q5_1.bin` sur [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp), à mettre dans `whisper/`.
 - **Kokoro** : `kokoro-v1.0.onnx` et `voices-v1.0.bin` dans les versions du dépôt [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx).
 - **Vosk** : `vosk-model-small-fr-0.22` sur la [page des modèles Vosk](https://alphacephei.com/vosk/models).
@@ -171,7 +172,7 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 - **Avec la console** (pour voir les messages en direct) : double-clic sur `app/Athena-console.bat`.
 - **Raccourci perdu ?** Relance `Installer.bat` : il le recrée, sans retélécharger ce qui est déjà là. L'icône est dans `app/assets/athena-qt.ico`.
 
-Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo.
+Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo ; le serveur, très léger, reste en attente jusqu'à l'arrêt du PC. L'application Ollama (sa fenêtre et son icône près de l'horloge) n'est pas nécessaire. Pour qu'elle s'ouvre à nouveau avec Windows : Gestionnaire des tâches › Applications de démarrage.
 
 ## Désinstaller
 
