@@ -26,7 +26,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 - **Deux modes** : écrit (clavier, par défaut) et oral (micro). Le micro-interrupteur bascule de l'un à l'autre ; la voix n'est chargée qu'à la première activation du micro.
 - **Réveil par la voix** : dis « Athena », puis ta question. Commandes « stop », « mets-toi en veille », « déconnecte ».
-- **Recherche web** avec sources cliquables sous la réponse (via ta propre instance [SearXNG](https://docs.searxng.org)). Chaque source indique le moteur qui l'a trouvée (« via Google », « via Bing »). Le compteur « Brave », en haut, affiche les requêtes du mois (« 40 / 1000 ») : il passe à l'orange vers 900 et, vers 995 (réglable), Athena cesse d'interroger Brave pour ne pas dépasser le quota gratuit. Avec une clé d'administration Brave, le chiffre vient de Brave lui-même et compte aussi les autres usages de ta clé. Une recherche de secours, **[Tavily](https://tavily.com)** (facultative, quota gratuit), prend le relais quand Brave est en pause ou que SearXNG est en panne.
+- **Recherche web** avec sources cliquables sous la réponse (par l'API de **[Brave](https://brave.com/search/api/)** appelée en direct, sans serveur, ou par ta propre instance [SearXNG](https://docs.searxng.org) si tu en as une). Chaque source indique le moteur qui l'a trouvée (« via Brave », ou « via Google », « via Bing » avec SearXNG). Le compteur « Brave », en haut, affiche les requêtes du mois (« 40 / 1000 ») : il passe à l'orange vers 900 et, vers 995 (réglable), Athena cesse d'interroger Brave pour ne pas dépasser le quota gratuit. Avec une clé d'administration Brave, le chiffre vient de Brave lui-même et compte aussi les autres usages de ta clé. Une recherche de secours, **[Tavily](https://tavily.com)** (facultative, quota gratuit), prend le relais quand Brave est en pause, bloqué ou en panne.
 - **Lecture d'une page web** : colle un lien ou clique sur « Lire » sous une source, Athena résume la page.
 - **Lecture automatique des sources** : après une recherche, « résume tout » ou « lis les 2 premiers articles » lit les premières sources et en fait un court résumé, avec le numéro de chaque source.
 - **Documents joints** : PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), OpenDocument (`.odt`) et fichiers texte (`.txt`, `.md`, `.csv`…). **Glisse le fichier dans la fenêtre**, clique sur le trombone, ou colle-le (Ctrl+V d'un fichier copié, ou son chemin), puis demande un résumé ou pose une question : « résume le document », « résume la page 3 », « quel est le budget ? ». Athena ne donne au modèle que les passages utiles, cite la page ou la partie, et le contenu reste sur ton PC. Les PDF scannés (images) ne sont pas lus.
@@ -139,7 +139,7 @@ copy config.exemple.toml config.toml
 Ouvre `config.toml` : le fichier est commenté ligne par ligne. Tout réglage absent garde sa valeur par défaut, et une erreur de saisie n'empêche jamais Athena de démarrer (un message `[Config]` s'affiche).
 
 À régler en priorité :
-- ta recherche web : `[recherche] url` (adresse de ton SearXNG) et `utilisateur` ; tant qu'ils ne sont pas remplis, la recherche web est désactivée et Athena le dit ;
+- ta recherche web : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `brave`, `searxng` ou `tavily` ;
 - ta ville et tes coordonnées : `[emploi]` et `[routine]` (Paris par défaut) ;
 - ton prénom pour la salutation vocale : `[ecoute] prenom` (facultatif) ;
 - le nom de ton micro dans les profils `[profils.N]`, pour ajuster le volume (facultatif).
@@ -165,12 +165,15 @@ puis ferme et rouvre ton terminal. Variables utilisées :
 
 | Variable | Pour quoi |
 |---|---|
-| `ATHENA_SEARX_PASSWORD` (et `ATHENA_SEARX_USER`, ou `[recherche] utilisateur`) | recherche web (authentification basique de ton SearXNG) |
+| `ATHENA_BRAVE_KEY` | recherche web : ta clé de **recherche** Brave, pour l'appeler en direct sans SearXNG (≠ clé d'administration) |
+| `ATHENA_SEARX_PASSWORD` (et `ATHENA_SEARX_USER`, ou `[recherche] utilisateur`) | recherche web, seulement si tu utilises ton propre SearXNG (authentification basique) |
 | `ATHENA_MAIL_1_PASSWORD`, `ATHENA_MAIL_2_PASSWORD`… | une variable par boîte mail déclarée dans `config.toml` |
 | `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google (puis `Connecter-agenda.bat`, une seule fois) |
 | `ATHENA_FT_ID`, `ATHENA_FT_SECRET` | API France Travail (facultatif) |
 | `ATHENA_BRAVE_ADMIN_KEY` | compteur officiel Brave : clé d'administration avec le seul droit `usage:read` (facultatif) |
 | `ATHENA_TAVILY_KEY` | recherche de secours Tavily (facultatif) |
+
+**Clé de recherche Brave :** dans le tableau de bord de l'API Brave Search, crée une clé dans « API keys » (l'abonnement « Search » inclut des crédits gratuits chaque mois, environ 1 000 requêtes : vérifie les conditions actuelles sur le site de Brave). Ne la confonds pas avec la clé d'administration (« Admin keys »), qui ne sait que lire l'usage.
 
 Gmail demande un « mot de passe d'application » ; Proton passe par Proton Mail Bridge. Les détails sont dans `config.exemple.toml`.
 
@@ -191,12 +194,12 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - Le modèle, la voix et la transcription tournent sur ton PC.
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
-- **Sorties vers Internet** : ton instance SearXNG, l'API Brave (compteur officiel) et Tavily si tu les actives, Open-Meteo (seules les coordonnées de la météo sont envoyées), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
+- **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seules les coordonnées de la météo sont envoyées), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
 - Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
 ## Limites connues
 
-- **La recherche web demande ta propre instance SearXNG** (format JSON activé) avec authentification basique : le code attend actuellement un mot de passe. Sans elle, Athena répond sans chercher.
+- **La recherche web demande un fournisseur** : une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique), ou une clé Tavily. Sans aucun des trois, Athena répond sans chercher. Avec Brave en direct, tes questions partent chez Brave (et chez Tavily si le secours s'en mêle) ; tu n'as ni Bing ni Google, seulement Brave, avec Tavily en secours. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
 - Un modèle de 9 milliards de paramètres reste faillible : il peut se tromper ou inventer. Une consigne d'honnêteté, les sources affichées, les exposés rédigés d'après Wikipédia et la mention « réponse de mémoire, non vérifiée » limitent le problème sans le supprimer.
 - Le mot « stop » n'est pas entendu pendant qu'Athena parle dans des haut-parleurs (sa propre voix le couvre) ; il l'est entre deux phrases, et le bouton Stop marche toujours.
 - L'API France Travail est désactivée par défaut (`source = "web"`) : elle a été écrite d'après la documentation, sans pouvoir être validée avec de vraies clés.

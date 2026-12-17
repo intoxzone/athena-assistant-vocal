@@ -1,37 +1,37 @@
-<#
+ï»¿<#
 .SYNOPSIS
-    Installe les composants locaux d'Athena : Whisper, Kokoro, Vosk, Silero, l'environnement Python et le modèle Ollama.
+    Installe les composants locaux d'Athena : Whisper, Kokoro, Vosk, Silero, l'environnement Python et le modÃ¨le Ollama.
 
 .DESCRIPTION
-    À lancer depuis le dossier du code (« app »). Le script crée, dans le dossier PARENT, l'arborescence attendue par Athena :
+    Ã€ lancer depuis le dossier du code (Â« app Â»). Le script crÃ©e, dans le dossier PARENT, l'arborescence attendue par Athena :
 
         Athena\
-        ?? app\            ? ce dépôt (là où se trouve ce script)
-        ?? venv\           ? environnement Python 3.12
-        ?? whisper\        ? ggml-small-q5_1.bin (+ whisper-cli.exe, repli)
-        ?? whisper-cpu\    ? whisper-server.exe et ses DLL
-        ?? kokoro\         ? kokoro-v1.0.onnx et voices-v1.0.bin
-        ?? vosk\           ? vosk-model-small-fr-0.22\
-        ?? silero\         ? silero_vad.onnx
+        â”œâ”€ app\            â† ce dÃ©pÃ´t (lÃ  oÃ¹ se trouve ce script)
+        â”œâ”€ venv\           â† environnement Python 3.12
+        â”œâ”€ whisper\        â† ggml-small-q5_1.bin (+ whisper-cli.exe, repli)
+        â”œâ”€ whisper-cpu\    â† whisper-server.exe et ses DLL
+        â”œâ”€ kokoro\         â† kokoro-v1.0.onnx et voices-v1.0.bin
+        â”œâ”€ vosk\           â† vosk-model-small-fr-0.22\
+        â””â”€ silero\         â† silero_vad.onnx
 
-    Le script peut être relancé sans risque : ce qui est déjà installé est sauté.
-    Environ 900 Mo à télécharger (sans compter le modèle Ollama, ~6,6 Go).
+    Le script peut Ãªtre relancÃ© sans risque : ce qui est dÃ©jÃ  installÃ© est sautÃ©.
+    Environ 900 Mo Ã  tÃ©lÃ©charger (sans compter le modÃ¨le Ollama, ~6,6 Go).
 
 .PARAMETER SansPython
-    Ne crée pas le venv et n'installe pas les dépendances Python.
+    Ne crÃ©e pas le venv et n'installe pas les dÃ©pendances Python.
 
 .PARAMETER SansOllama
-    Ne télécharge pas le modèle de langage avec Ollama.
+    Ne tÃ©lÃ©charge pas le modÃ¨le de langage avec Ollama.
 
 .PARAMETER Forcer
-    Retélécharge tout, même ce qui est déjà présent.
+    RetÃ©lÃ©charge tout, mÃªme ce qui est dÃ©jÃ  prÃ©sent.
 
 .PARAMETER ModeleOllama
-    Modèle à récupérer avec « ollama pull » (par défaut qwen3.5:9b).
+    ModÃ¨le Ã  rÃ©cupÃ©rer avec Â« ollama pull Â» (par dÃ©faut qwen3.5:9b).
 
 .PARAMETER VersionWhisper
-    Version de whisper.cpp à installer, par exemple « v1.8.2 ». Par défaut : v1.9.2, la version testée avec Athena.
-    Les versions 1.9.3 et suivantes ne publient plus de binaires Windows : « latest » ne marche donc plus.
+    Version de whisper.cpp Ã  installer, par exemple Â« v1.8.2 Â». Par dÃ©faut : v1.9.2, la version testÃ©e avec Athena.
+    Les versions 1.9.3 et suivantes ne publient plus de binaires Windows : Â« latest Â» ne marche donc plus.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\installer.ps1
@@ -49,10 +49,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$ProgressPreference    = 'SilentlyContinue'   # la barre de progression d'Invoke-WebRequest ralentit énormément PowerShell 5.1
+$ProgressPreference    = 'SilentlyContinue'   # la barre de progression d'Invoke-WebRequest ralentit Ã©normÃ©ment PowerShell 5.1
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-# --- Adresses de téléchargement ---------------------------------------------------------------
+# --- Adresses de tÃ©lÃ©chargement ---------------------------------------------------------------
 if ($VersionWhisper -eq 'latest') {
     $UrlWhisperBin = 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip'
 } else {
@@ -86,7 +86,7 @@ function Write-Etape([string]$Texte) {
     Write-Host "==> $Texte" -ForegroundColor Cyan
 }
 function Write-Ok([string]$Texte)    { Write-Host "    [OK] $Texte" -ForegroundColor Green }
-function Write-Passe([string]$Texte) { Write-Host "    [--] $Texte (déjà présent)" -ForegroundColor DarkGray }
+function Write-Passe([string]$Texte) { Write-Host "    [--] $Texte (dÃ©jÃ  prÃ©sent)" -ForegroundColor DarkGray }
 function Write-Info([string]$Texte)  { Write-Host "    $Texte" }
 function Write-Echec([string]$Texte) {
     Write-Host "    [ERREUR] $Texte" -ForegroundColor Red
@@ -99,18 +99,18 @@ function Test-Present([string]$Chemin) {
     return (Test-Path $Chemin -PathType Leaf) -and ((Get-Item $Chemin).Length -gt 0)
 }
 
-# Télécharge dans un fichier .part puis le renomme : un téléchargement interrompu ne laisse jamais un fichier incomplet.
+# TÃ©lÃ©charge dans un fichier .part puis le renomme : un tÃ©lÃ©chargement interrompu ne laisse jamais un fichier incomplet.
 function Get-Fichier([string]$Url, [string]$Destination) {
     $Partiel = "$Destination.part"
     if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
-    Write-Info "Téléchargement de $(Split-Path -Leaf $Destination)."
+    Write-Info "TÃ©lÃ©chargement de $(Split-Path -Leaf $Destination)â€¦"
 
-    $Curl = Get-Command curl.exe -ErrorAction SilentlyContinue   # livré avec Windows 10 (1803+) et 11 : rapide, avec progression
+    $Curl = Get-Command curl.exe -ErrorAction SilentlyContinue   # livrÃ© avec Windows 10 (1803+) et 11 : rapide, avec progression
     if ($Curl) {
         & $Curl.Source -L --fail --retry 3 --retry-delay 2 --progress-bar -o $Partiel $Url
         if ($LASTEXITCODE -ne 0) {
             if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
-            throw "échec du téléchargement (curl, code $LASTEXITCODE) : $Url"
+            throw "Ã©chec du tÃ©lÃ©chargement (curl, code $LASTEXITCODE) : $Url"
         }
     } else {
         Invoke-WebRequest -Uri $Url -OutFile $Partiel -UseBasicParsing
@@ -128,15 +128,15 @@ function Get-Archive([string]$Url, [string]$Nom) {
     return $Extrait
 }
 
-# --- Vérifications de départ -------------------------------------------------------------------
+# --- VÃ©rifications de dÃ©part -------------------------------------------------------------------
 Write-Host ''
 Write-Host 'Installation d''Athena' -ForegroundColor White
 Write-Host "Code    : $App"
-Write-Host "Modèles : $Racine"
+Write-Host "ModÃ¨les : $Racine"
 
 if (-not (Test-Path (Join-Path $App 'engine.py'))) {
     Write-Host ''
-    Write-Host 'Ce script doit être lancé depuis le dossier du code d''Athena (celui qui contient engine.py).' -ForegroundColor Red
+    Write-Host 'Ce script doit Ãªtre lancÃ© depuis le dossier du code d''Athena (celui qui contient engine.py).' -ForegroundColor Red
     exit 1
 }
 if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
@@ -145,9 +145,9 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
 }
 
 # --- 1. Arborescence ---------------------------------------------------------------------------
-Write-Etape 'Création des dossiers'
+Write-Etape 'CrÃ©ation des dossiers'
 foreach ($D in $Dossiers.Values) { New-Item -ItemType Directory -Force -Path $D | Out-Null }
-Write-Ok "Dossiers prêts dans $Racine"
+Write-Ok "Dossiers prÃªts dans $Racine"
 
 # --- 2. Whisper (programmes) -------------------------------------------------------------------
 Write-Etape 'Whisper : programmes (whisper.cpp, version processeur)'
@@ -159,39 +159,39 @@ if (Test-Present $WhisperServer) {
         $Extrait = Get-Archive $UrlWhisperBin 'whisper-bin-x64.zip'
         $Serveur = Get-ChildItem -Path $Extrait -Recurse -Filter 'whisper-server.exe' | Select-Object -First 1
         if (-not $Serveur) { throw 'whisper-server.exe introuvable dans l''archive de whisper.cpp' }
-        $Source = $Serveur.DirectoryName   # en général un sous-dossier « Release »
+        $Source = $Serveur.DirectoryName   # en gÃ©nÃ©ral un sous-dossier Â« Release Â»
         Copy-Item -Path (Join-Path $Source '*') -Destination $Dossiers.whisperCpu -Recurse -Force
-        # Repli d'Athena si le serveur ne démarre pas : whisper-cli.exe et ses DLL dans whisper\
+        # Repli d'Athena si le serveur ne dÃ©marre pas : whisper-cli.exe et ses DLL dans whisper\
         Copy-Item -Path (Join-Path $Source 'whisper-cli.exe') -Destination $Dossiers.whisper -Force -ErrorAction SilentlyContinue
         Copy-Item -Path (Join-Path $Source '*.dll') -Destination $Dossiers.whisper -Force -ErrorAction SilentlyContinue
-        Write-Ok 'whisper-server.exe installé dans whisper-cpu\'
+        Write-Ok 'whisper-server.exe installÃ© dans whisper-cpu\'
     } catch {
         Write-Echec "Whisper (programmes) : $($_.Exception.Message)"
-        Write-Info 'Télécharge whisper-bin-x64.zip à la main : https://github.com/ggml-org/whisper.cpp/releases'
+        Write-Info 'TÃ©lÃ©charge whisper-bin-x64.zip Ã  la main : https://github.com/ggml-org/whisper.cpp/releases'
     }
 }
 
-# --- 3. Whisper (modèle) -----------------------------------------------------------------------
-Write-Etape 'Whisper : modèle ggml-small-q5_1.bin (~190 Mo)'
+# --- 3. Whisper (modÃ¨le) -----------------------------------------------------------------------
+Write-Etape 'Whisper : modÃ¨le ggml-small-q5_1.bin (~190 Mo)'
 $WhisperModele = Join-Path $Dossiers.whisper 'ggml-small-q5_1.bin'
 if (Test-Present $WhisperModele) { Write-Passe 'ggml-small-q5_1.bin' }
 else {
-    try   { Get-Fichier $UrlWhisperModele $WhisperModele; Write-Ok 'Modèle Whisper installé' }
-    catch { Write-Echec "Modèle Whisper : $($_.Exception.Message)" }
+    try   { Get-Fichier $UrlWhisperModele $WhisperModele; Write-Ok 'ModÃ¨le Whisper installÃ©' }
+    catch { Write-Echec "ModÃ¨le Whisper : $($_.Exception.Message)" }
 }
 
 # --- 4. Kokoro ---------------------------------------------------------------------------------
-Write-Etape 'Kokoro : synthèse vocale (~340 Mo)'
+Write-Etape 'Kokoro : synthÃ¨se vocale (~340 Mo)'
 foreach ($Fichier in @(@{ Url = $UrlKokoroModele; Nom = 'kokoro-v1.0.onnx' },
                        @{ Url = $UrlKokoroVoix;   Nom = 'voices-v1.0.bin' })) {
     $Dest = Join-Path $Dossiers.kokoro $Fichier.Nom
     if (Test-Present $Dest) { Write-Passe $Fichier.Nom; continue }
-    try   { Get-Fichier $Fichier.Url $Dest; Write-Ok "$($Fichier.Nom) installé" }
+    try   { Get-Fichier $Fichier.Url $Dest; Write-Ok "$($Fichier.Nom) installÃ©" }
     catch { Write-Echec "Kokoro ($($Fichier.Nom)) : $($_.Exception.Message)" }
 }
 
 # --- 5. Vosk -----------------------------------------------------------------------------------
-Write-Etape 'Vosk : mot de réveil « Athena » (~40 Mo)'
+Write-Etape 'Vosk : mot de rÃ©veil Â« Athena Â» (~40 Mo)'
 $VoskModele = Join-Path $Dossiers.vosk 'vosk-model-small-fr-0.22'
 if (Test-Present $VoskModele) { Write-Passe 'vosk-model-small-fr-0.22' }
 else {
@@ -201,45 +201,45 @@ else {
         if (-not $Interne) { throw 'dossier vosk-model-small-fr-0.22 introuvable dans l''archive' }
         if (Test-Path $VoskModele) { Remove-Item $VoskModele -Recurse -Force }
         Move-Item -Path $Interne.FullName -Destination $VoskModele
-        Write-Ok 'Modèle Vosk installé'
+        Write-Ok 'ModÃ¨le Vosk installÃ©'
     } catch {
         Write-Echec "Vosk : $($_.Exception.Message)"
     }
 }
 
 # --- 6. Silero ---------------------------------------------------------------------------------
-Write-Etape 'Silero VAD : détection de fin de phrase (~2 Mo)'
+Write-Etape 'Silero VAD : dÃ©tection de fin de phrase (~2 Mo)'
 $SileroModele = Join-Path $Dossiers.silero 'silero_vad.onnx'
 if (Test-Present $SileroModele) { Write-Passe 'silero_vad.onnx' }
 else {
-    try   { Get-Fichier $UrlSilero $SileroModele; Write-Ok 'Modèle Silero installé' }
+    try   { Get-Fichier $UrlSilero $SileroModele; Write-Ok 'ModÃ¨le Silero installÃ©' }
     catch { Write-Echec "Silero : $($_.Exception.Message)" }
 }
 
 # --- 7. Python ---------------------------------------------------------------------------------
 if ($SansPython) {
-    Write-Etape 'Python : sauté (-SansPython)'
+    Write-Etape 'Python : sautÃ© (-SansPython)'
 } else {
-    Write-Etape 'Python 3.12 : environnement et dépendances'
+    Write-Etape 'Python 3.12 : environnement et dÃ©pendances'
     $VenvPython = Join-Path $Venv 'Scripts\python.exe'
     try {
         if ((Test-Path $VenvPython) -and -not $Forcer) {
             Write-Passe 'venv'
         } else {
             $Py = Get-Command py.exe -ErrorAction SilentlyContinue
-            if (-not $Py) { throw 'le lanceur « py » est introuvable : installe Python 3.12 depuis python.org (ou « winget install Python.Python.3.12 »)' }
+            if (-not $Py) { throw 'le lanceur Â« py Â» est introuvable : installe Python 3.12 depuis python.org (ou Â« winget install Python.Python.3.12 Â»)' }
             & $Py.Source -3.12 -c 'import sys' 2>$null
-            if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 est introuvable : installe-le depuis python.org (ou « winget install Python.Python.3.12 »)' }
-            Write-Info 'Création du venv.'
+            if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 est introuvable : installe-le depuis python.org (ou Â« winget install Python.Python.3.12 Â»)' }
+            Write-Info 'CrÃ©ation du venvâ€¦'
             & $Py.Source -3.12 -m venv $Venv
-            if ($LASTEXITCODE -ne 0) { throw 'la création du venv a échoué' }
-            Write-Ok 'venv créé'
+            if ($LASTEXITCODE -ne 0) { throw 'la crÃ©ation du venv a Ã©chouÃ©' }
+            Write-Ok 'venv crÃ©Ã©'
         }
-        Write-Info 'Installation des dépendances (requirements.txt).'
+        Write-Info 'Installation des dÃ©pendances (requirements.txt)â€¦'
         & $VenvPython -m pip install --upgrade pip --quiet --disable-pip-version-check
         & $VenvPython -m pip install -r (Join-Path $App 'requirements.txt') --disable-pip-version-check
-        if ($LASTEXITCODE -ne 0) { throw 'pip install a échoué (voir les messages ci-dessus)' }
-        Write-Ok 'Dépendances Python installées'
+        if ($LASTEXITCODE -ne 0) { throw 'pip install a Ã©chouÃ© (voir les messages ci-dessus)' }
+        Write-Ok 'DÃ©pendances Python installÃ©es'
     } catch {
         Write-Echec "Python : $($_.Exception.Message)"
     }
@@ -249,42 +249,42 @@ if ($SansPython) {
 Write-Etape 'Configuration'
 $Config = Join-Path $App 'config.toml'
 if (Test-Path $Config) {
-    Write-Passe 'config.toml'   # jamais écrasé, même avec -Forcer : il contient tes réglages
+    Write-Passe 'config.toml'   # jamais Ã©crasÃ©, mÃªme avec -Forcer : il contient tes rÃ©glages
 } else {
     Copy-Item (Join-Path $App 'config.exemple.toml') $Config
-    Write-Ok 'config.toml créé à partir de config.exemple.toml'
+    Write-Ok 'config.toml crÃ©Ã© Ã  partir de config.exemple.toml'
 }
 
 # --- 9. Ollama ---------------------------------------------------------------------------------
 if ($SansOllama) {
-    Write-Etape 'Ollama : sauté (-SansOllama)'
+    Write-Etape 'Ollama : sautÃ© (-SansOllama)'
 } else {
-    Write-Etape "Ollama : modèle $ModeleOllama (~6,6 Go)"
+    Write-Etape "Ollama : modÃ¨le $ModeleOllama (~6,6 Go)"
     $Ollama = Get-Command ollama.exe -ErrorAction SilentlyContinue
     $OllamaExe = if ($Ollama) { $Ollama.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' }
     if (-not (Test-Path $OllamaExe)) {
-        Write-Echec 'Ollama n''est pas installé : télécharge-le sur https://ollama.com (ou « winget install Ollama.Ollama »), puis relance ce script.'
+        Write-Echec 'Ollama n''est pas installÃ© : tÃ©lÃ©charge-le sur https://ollama.com (ou Â« winget install Ollama.Ollama Â»), puis relance ce script.'
     } else {
         try {
-            # Le serveur doit tourner pour « ollama list » et « ollama pull »
+            # Le serveur doit tourner pour Â« ollama list Â» et Â« ollama pull Â»
             $EnMarche = $false
             try { Invoke-WebRequest -Uri 'http://localhost:11434' -UseBasicParsing -TimeoutSec 2 | Out-Null; $EnMarche = $true } catch {}
             if (-not $EnMarche) {
-                Write-Info 'Démarrage du serveur Ollama.'
+                Write-Info 'DÃ©marrage du serveur Ollamaâ€¦'
                 Start-Process -FilePath $OllamaExe -ArgumentList 'serve' -WindowStyle Hidden
                 for ($i = 0; $i -lt 30 -and -not $EnMarche; $i++) {
                     Start-Sleep -Milliseconds 500
                     try { Invoke-WebRequest -Uri 'http://localhost:11434' -UseBasicParsing -TimeoutSec 2 | Out-Null; $EnMarche = $true } catch {}
                 }
-                if (-not $EnMarche) { throw 'le serveur Ollama ne répond pas sur http://localhost:11434' }
+                if (-not $EnMarche) { throw 'le serveur Ollama ne rÃ©pond pas sur http://localhost:11434' }
             }
             $Liste = & $OllamaExe list 2>$null | Out-String
             if (($Liste -match [regex]::Escape($ModeleOllama)) -and -not $Forcer) {
                 Write-Passe $ModeleOllama
             } else {
                 & $OllamaExe pull $ModeleOllama
-                if ($LASTEXITCODE -ne 0) { throw "« ollama pull $ModeleOllama » a échoué" }
-                Write-Ok "$ModeleOllama installé"
+                if ($LASTEXITCODE -ne 0) { throw "Â« ollama pull $ModeleOllama Â» a Ã©chouÃ©" }
+                Write-Ok "$ModeleOllama installÃ©"
             }
         } catch {
             Write-Echec "Ollama : $($_.Exception.Message)"
@@ -314,17 +314,17 @@ foreach ($Nom in $Attendus.Keys) {
 
 Write-Host ''
 if ($Erreurs.Count -eq 0 -and $Manquants -eq 0) {
-    Write-Host 'Installation terminée.' -ForegroundColor Green
+    Write-Host 'Installation terminÃ©e.' -ForegroundColor Green
     Write-Host ''
-    Write-Host 'Il reste à :'
-    Write-Host '  1. ouvrir config.toml et régler ta recherche web ([recherche] url et utilisateur), ta ville, ton prénom ;'
-    Write-Host '  2. déclarer tes mots de passe en variables d''environnement (voir la section « Secrets » du README) ;'
+    Write-Host 'Il reste Ã  :'
+    Write-Host '  1. ouvrir config.toml : ta ville, ton prÃ©nom et ta recherche web (clÃ© Brave dans la variable ATHENA_BRAVE_KEY, ou [recherche] url et utilisateur pour un SearXNG) ;'
+    Write-Host '  2. dÃ©clarer tes mots de passe en variables d''environnement (voir la section Â« Secrets Â» du README) ;'
     Write-Host '  3. lancer Athena : double-clic sur Athena-console.bat.'
     exit 0
 } else {
-    Write-Host "Installation incomplète : $($Erreurs.Count) erreur(s), $Manquants élément(s) manquant(s)." -ForegroundColor Yellow
+    Write-Host "Installation incomplÃ¨te : $($Erreurs.Count) erreur(s), $Manquants Ã©lÃ©ment(s) manquant(s)." -ForegroundColor Yellow
     foreach ($E in $Erreurs) { Write-Host "  - $E" -ForegroundColor Yellow }
     Write-Host ''
-    Write-Host 'Corrige le problème puis relance le script : ce qui est déjà installé ne sera pas retéléchargé.'
+    Write-Host 'Corrige le problÃ¨me puis relance le script : ce qui est dÃ©jÃ  installÃ© ne sera pas retÃ©lÃ©chargÃ©.'
     exit 1
 }

@@ -73,8 +73,16 @@ gain_micro_defaut = 4.0
 gain_vosk_defaut  = 1.0   # volume pour le mot de réveil « Athena »
 
 [recherche]
-# Adresse de TON instance SearXNG (format JSON activé) et ton nom d'utilisateur (authentification basique). Le mot de passe va dans la
-# variable d'environnement ATHENA_SEARX_PASSWORD. Tant que ce n'est pas rempli, la recherche web est désactivée (Athena le dit).
+# RECHERCHE WEB : trois fournisseurs possibles, au choix.
+#  - Brave en direct, SANS serveur : ta clé de RECHERCHE Brave dans la variable d'environnement ATHENA_BRAVE_KEY (≠ clé d'administration).
+#  - Ton propre SearXNG : adresse et utilisateur ci-dessous, mot de passe dans la variable d'environnement ATHENA_SEARX_PASSWORD.
+#  - Tavily seul : clé dans ATHENA_TAVILY_KEY.
+# « auto » : SearXNG s'il est configuré, sinon Brave, sinon Tavily. Tavily sert toujours de secours aux deux autres (Brave en pause ou en panne).
+# Tant qu'aucun fournisseur n'est configuré, la recherche web est désactivée (Athena le dit).
+fournisseur  = "auto"   # "auto" | "brave" | "searxng" | "tavily" (un nom précis ignore les autres, même s'ils sont configurés)
+brave_pays   = "FR"     # pays des résultats demandés à Brave en direct (code à 2 lettres)
+brave_langue = "fr"     # langue des résultats demandés à Brave en direct
+# --- seulement si tu utilises SearXNG ---
 url         = "https://ton-searxng.exemple.fr/search"
 utilisateur = "ton-nom"   # la variable ATHENA_SEARX_USER, si elle existe, a la priorité
 extrait_max = 300    # nombre de caractères gardés par résultat de recherche
@@ -86,8 +94,8 @@ compteur_officiel   = true # lire le nombre de requêtes chez Brave lui-même (A
 intervalle_compteur = 600  # secondes entre deux lectures chez Brave (minimum 300 ; Brave met ses chiffres à jour avec 5 à 10 minutes de retard)
 alerte_brave        = 900  # à partir de ce nombre de requêtes ce mois-ci : liseré orange autour de l'encart Brave (0 = jamais)
 blocage_brave       = 995  # à partir de ce nombre : plus aucune recherche envoyée à Brave (marge pour le retard de ses chiffres ; 0 = jamais)
-moteurs_si_bloque   = ["google cse"]   # moteurs SearXNG utilisés à la place quand Brave est bloqué (noms tels que dans SearXNG)
-tavily              = true # recherche de secours Tavily (Brave en pause ou SearXNG en panne), seulement si la variable d'environnement ATHENA_TAVILY_KEY existe
+moteurs_si_bloque   = ["google cse"]   # SearXNG seulement : moteurs utilisés à la place quand Brave est bloqué (noms tels que dans SearXNG). En direct, Tavily prend le relais
+tavily              = true # recherche de secours Tavily (Brave en pause, bloqué ou en panne ; SearXNG en panne), seulement si la variable d'environnement ATHENA_TAVILY_KEY existe
 tavily_reserve      = 5    # crédits Tavily gardés en réserve : on n'appelle plus Tavily au-delà de (plafond - réserve)
 # Si la question contient un de ces mots, la recherche web est lancée sans demander au modèle.
 # Tu peux les écrire avec accents et majuscules, c'est normalisé au chargement.
