@@ -98,7 +98,7 @@ Puis, dans le dossier d'Athena :
 - Kokoro (~340 Mo), Vosk (~40 Mo) et Silero VAD (~2 Mo) ;
 - l'environnement Python `venv/` et les dépendances de `requirements.txt` ;
 - `app/config.toml`, copié depuis `app/config.exemple.toml` ;
-- le modèle de langage : `qwen3.5:9b` (~6,6 Go) si ta carte graphique a 8 Go de mémoire ou plus. En dessous, il te laisse choisir et conseille `qwen3.5:4b` (~3,3 Go), plus rapide mais moins fiable.
+- le modèle de langage, que tu choisis au début : `qwen3.5:9b` (~6,6 Go), conseillé si ta carte graphique a 8 Go de mémoire ou plus, ou `qwen3.5:4b` (~3,3 Go), plus rapide mais moins fiable, conseillé en dessous.
 
 Il crée aussi un raccourci « Athena » sur le Bureau et dans le menu Démarrer.
 

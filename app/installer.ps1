@@ -35,8 +35,8 @@
     Retélécharge tout, même ce qui est déjà présent.
 
 .PARAMETER ModeleOllama
-    Modèle à récupérer avec « ollama pull ». Par défaut : celui de config.toml s'il existe déjà ; sinon qwen3.5:9b avec 8 Go de mémoire
-    graphique ou plus, et une question en dessous (qwen3.5:4b conseillé).
+    Modèle à récupérer avec « ollama pull ». Par défaut : celui de config.toml s'il existe déjà ; sinon une question : qwen3.5:9b
+    conseillé avec 8 Go de mémoire graphique ou plus, qwen3.5:4b en dessous.
 
 .PARAMETER VersionWhisper
     Version de whisper.cpp à installer, par exemple « v1.8.2 ». Par défaut : v1.9.2, la version testée avec Athena.
@@ -170,18 +170,19 @@ function Set-ModeleConfig([string]$Fichier, [string]$Nom) {
     if ((Get-ModeleConfig $Fichier) -ne $Nom) { throw "le modèle n'a pas pu être écrit dans config.toml" }
 }
 
-# Choix du modèle selon la carte graphique : pas de question s'il n'y a pas d'hésitation.
+# Choix du modèle : la question est toujours posée, la carte graphique décide seulement du modèle conseillé (Entrée = conseillé).
 function Select-Modele([double]$Go, [bool]$Clavier) {
-    if ($Go -ge 7.5) {
-        Write-Ok "$Go Go de mémoire graphique : modèle complet, qwen3.5:9b"
-        return 'qwen3.5:9b'
-    }
-    if ($Go -ge 1) { Write-Info "Ta carte graphique a $Go Go de mémoire : c'est peu pour le modèle complet, qui en demande 8." }
+    $Defaut = '1'
+    if ($Go -ge 7.5) { $Defaut = '2'; Write-Info "Ta carte graphique a $Go Go de mémoire : assez pour le modèle complet." }
+    elseif ($Go -ge 1) { Write-Info "Ta carte graphique a $Go Go de mémoire : c'est peu pour le modèle complet, qui en demande 8." }
     else { Write-Info 'Je n''ai pas trouvé de carte graphique avec sa propre mémoire : les réponses seront lentes.' }
-    Write-Info '  1. qwen3.5:4b (conseillé) : ~3,3 Go à télécharger, plus rapide, mais se trompe plus souvent, surtout en résumant les mails'
-    Write-Info '  2. qwen3.5:9b : ~6,6 Go à télécharger, plus fiable, mais lent sur ce PC'
+    $C1 = if ($Defaut -eq '1') { ' (conseillé)' } else { '' }
+    $C2 = if ($Defaut -eq '2') { ' (conseillé)' } else { '' }
+    Write-Info "  1. qwen3.5:4b$C1 : ~3,3 Go à télécharger, plus rapide, mais se trompe plus souvent, surtout en résumant les mails"
+    Write-Info "  2. qwen3.5:9b$C2 : ~6,6 Go à télécharger, plus fiable, mais lent avec moins de 8 Go de mémoire graphique"
     $Rep = ''
-    if ($Clavier) { do { $Rep = "$(Read-Host '    Ton choix : 1 ou 2 (Entrée = 1)')".Trim() } while ($Rep -notin '', '1', '2') }
+    if ($Clavier) { do { $Rep = "$(Read-Host "    Ton choix : 1 ou 2 (Entrée = $Defaut)")".Trim() } while ($Rep -notin '', '1', '2') }
+    if (-not $Rep) { $Rep = $Defaut }
     $Choix = if ($Rep -eq '2') { 'qwen3.5:9b' } else { 'qwen3.5:4b' }
     Write-Ok "Modèle retenu : $Choix (pour changer plus tard : « modele » dans app\config.toml, puis relance Installer.bat)"
     return $Choix
