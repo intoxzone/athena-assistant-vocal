@@ -1,0 +1,72 @@
+name: Quelque chose ne marche pas
+description: Installation bloquée, erreur, Athena qui ne répond pas ou répond n'importe quoi
+title: "[Problème] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de le signaler ! Pas besoin d'être développeur : réponds à ce que tu sais, laisse le reste.
+
+        **Attention, cette page est publique.** Ne colle jamais un mot de passe ou une clé (Brave, Tavily, mails...).
+  - type: dropdown
+    id: quand
+    attributes:
+      label: À quel moment ?
+      options:
+        - Pendant l'installation (Installer.bat)
+        - Pendant la configuration (Configurer.bat)
+        - Au lancement d'Athena
+        - En mode écrit
+        - En mode oral (micro, voix)
+        - Recherche web
+        - Autre outil (rappels, météo, documents, mails, agenda...)
+        - Pendant la désinstallation
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Que s'est-il passé ?
+      description: Ce que tu as fait ou demandé, ce que tu attendais, et ce qu'Athena a fait à la place.
+      placeholder: J'ai dit « minuteur de 10 minutes », et Athena a répondu...
+    validations:
+      required: true
+  - type: input
+    id: carte
+    attributes:
+      label: Carte graphique et sa mémoire
+      description: "Gestionnaire des tâches (Ctrl+Maj+Échap) > Performance > GPU : le nom est en haut à droite, la mémoire à côté de « Mémoire GPU dédiée »."
+      placeholder: "NVIDIA RTX 3060, 12 Go (ou : pas de carte graphique)"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows et mémoire vive
+      placeholder: "Windows 11, 16 Go"
+  - type: dropdown
+    id: modele
+    attributes:
+      label: Modèle de langage
+      options:
+        - qwen3.5:9b (celui installé par défaut)
+        - Un autre modèle (précise-le plus haut)
+        - Je ne sais pas
+  - type: textarea
+    id: messages
+    attributes:
+      label: Messages d'erreur
+      description: |
+        Le texte de la fenêtre d'installation, ou les dernières lignes du fichier `app/athena.log`.
+
+        **Relis avant de coller :** `athena.log` contient les phrases que tu as dictées, des réponses d'Athena, tes recherches et les pages que tu lui as fait lire. Efface tout ce que tu ne veux pas rendre public.
+      render: text
+  - type: checkboxes
+    id: relu
+    attributes:
+      label: Avant d'envoyer
+      options:
+        - label: J'ai relu mon message et mes captures ; ils ne contiennent ni mot de passe, ni clé, ni information personnelle.
+          required: true

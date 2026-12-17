@@ -4,7 +4,7 @@ Assistant vocal **local** pour Windows, en français. Athena écoute (ou lit ce 
 
 Le but : un assistant utile au quotidien qui garde tes données chez toi. Le modèle, la reconnaissance vocale et la synthèse vocale sont tous locaux ; seules les recherches web, la météo et les services que tu actives (mails, agenda) sortent de ta machine.
 
-> Projet personnel, en développement actif. Il est utilisé tous les jours par son auteur, mais n'a été testé que sur une seule configuration (voir « Matériel »). Attends-toi à devoir adapter quelques réglages.
+> Projet personnel, en développement actif, réalisé avec l'aide d'une IA (Claude). Son auteur s'en sert tous les jours, mais il n'a tourné que sur quelques PC (voir « Matériel »). Attends-toi à devoir adapter quelques réglages, et [dis-moi comment ça se passe chez toi](#tester-et-donner-son-avis).
 
 ## Aperçu
 
@@ -225,6 +225,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
 - **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seules les coordonnées de la météo sont envoyées), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
+- **Le journal `app/athena.log`** reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
 - Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
 ## Limites connues
@@ -235,6 +236,12 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - L'API France Travail est désactivée par défaut (`source = "web"`) : elle a été écrite d'après la documentation, sans pouvoir être validée avec de vraies clés.
 - Whisper `small` se trompe parfois sur les noms propres et sur certains mots (« rappel » devient « appel ») ; l'option `amorce` de la configuration aide à l'orienter, et le code rattrape les erreurs les plus courantes pour les minuteurs et les rappels.
 - Documents : les PDF scannés ne sont pas lus (pas de reconnaissance de texte) ; les images, graphiques, commentaires et formules Excel sont ignorés. Un résumé de gros document peut durer plusieurs minutes (le bouton Stop l'interrompt).
+
+## Tester et donner son avis
+
+Athena a besoin d'être essayée sur d'autres PC que le mien. Si tu la testes, ton retour m'intéresse, même en deux lignes et même si rien n'a marché : onglet **Issues** de GitHub, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur.
+
+Cet onglet est public. Si tu joins un morceau de `app/athena.log`, relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
 
 ## Structure du code
 

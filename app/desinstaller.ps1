@@ -155,7 +155,7 @@ if (-not $Depot) {
     $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat')
     $Lisez = Join-Path $Racine 'README.md'
     if ((Test-Path -LiteralPath $Lisez) -and "$(Get-Content -LiteralPath $Lisez -TotalCount 1)" -match '^\W*Athena\s*$') {      # sinon, ce README n'est pas le nôtre
-        $Code += Get-Existants $Racine @('README.md', 'LICENSE', '.gitignore', '.gitattributes')
+        $Code += Get-Existants $Racine @('README.md', 'LICENSE', '.gitignore', '.gitattributes', '.github')
     }
 }
 $Raccourcis = @(Get-Raccourcis)

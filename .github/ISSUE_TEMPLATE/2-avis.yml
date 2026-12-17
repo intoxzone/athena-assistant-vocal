@@ -1,0 +1,46 @@
+name: J'ai testé Athena, voici mon avis
+description: Ce qui t'a plu, ce qui t'a bloqué, ce qui manque
+title: "[Avis] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci d'avoir essayé Athena ! Tous les avis servent, surtout les critiques. Cette page est publique : n'y mets rien de personnel.
+  - type: dropdown
+    id: installation
+    attributes:
+      label: L'installation
+      options:
+        - Tout a marché du premier coup
+        - J'ai dû recommencer ou chercher un peu
+        - Je n'ai pas réussi
+    validations:
+      required: true
+  - type: input
+    id: carte
+    attributes:
+      label: Carte graphique et sa mémoire
+      placeholder: "AMD RX 6650 XT, 8 Go (ou : pas de carte graphique)"
+    validations:
+      required: true
+  - type: dropdown
+    id: vitesse
+    attributes:
+      label: La vitesse des réponses
+      options:
+        - Rapide
+        - Correcte
+        - Trop lente
+        - Je n'ai pas pu tester
+  - type: textarea
+    id: bloque
+    attributes:
+      label: Où as-tu bloqué ou hésité ?
+  - type: textarea
+    id: plu
+    attributes:
+      label: Qu'est-ce qui t'a plu ?
+  - type: textarea
+    id: manque
+    attributes:
+      label: Que manque-t-il pour que tu t'en serves tous les jours ?
