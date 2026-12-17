@@ -10,9 +10,9 @@ Le but : un assistant utile au quotidien qui garde tes données chez toi. Le mod
 
 Une interface sombre et sobre : le compteur de tokens et l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et le menu des rappels en haut.
 
-**Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
+![L'écran d'accueil](docs/captures/Athena-1.png)
 
-![Une réponse avec ses sources](docs/captures/Athena-1.png)
+**Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
 
 **Rappels.** Le menu « Rappels », à gauche de « News IA », liste les rappels, minuteurs et réveils en cours. On peut les modifier (texte, date, heure) ou les supprimer, à la souris comme à la voix.
 
