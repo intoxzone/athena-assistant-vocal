@@ -1,5 +1,6 @@
 """Interface d'Athena en PySide6 (Qt) : même dessin, mêmes réglages et mêmes comportements que l'ancienne interface Flet (ui.py), avec en plus
 le glisser-déposer natif d'un document. Le moteur (engine.py) est inchangé : il parle à l'interface par les mêmes fonctions de rappel."""
+import ctypes
 import datetime
 import os
 import queue
@@ -26,7 +27,9 @@ SIDEBAR_W = 280          # largeur de la barre latérale des discussions
 DEFAULT_KEY = "__defaut__"
 ACTIVE_STATUS   = ("Écoute", "Transcription", "Réflexion", "Recherche", "Chargement")
 THINKING_STATUS = ("Réflexion", "Recherche", "Lecture", "Routine")
-BRAVE_MIN_WIDTH = 960    # largeur (à droite de la barre latérale) à partir de laquelle l'encart Brave a la place d'être affiché
+MIN_SIZE = (920, 560)    # taille minimale de la fenêtre (réduite si l'écran est plus petit)
+BRAVE_MIN_WIDTH = 960    # largeur (à droite de la barre latérale) à partir de laquelle un encart de quota (Brave ou Tavily) a la place d'être affiché
+QUOTA2_MIN_WIDTH = 980  # ... et à partir de laquelle les deux encarts de quota tiennent côte à côte
 NOTE_TEXTS = {"memoire": "Réponse de mémoire, non vérifiée : elle peut contenir des erreurs.",
               "doc": "Rédigé d'après un extrait de Wikipédia (source ci-dessous).",
               "pdf": "Rédigé d'après le document joint : vérifie les chiffres et les dates sur l'original."}
@@ -105,14 +108,21 @@ class FlowInner(QWidget):
     def minimumSizeHint(self): return QSize(0, 0)
 
 
+def _mouse_down():
+    """Bouton gauche enfoncé ? (demandé à Windows : pendant le déplacement d'une fenêtre, Qt ne le sait pas)"""
+    try: return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+    except Exception: return False
+
+
 class AthenaWindow(QMainWindow):
     quit_ready = Signal()
 
     def __init__(self, store=None):
         super().__init__()
         self.setWindowTitle("Athena")
-        self.resize(1408, 792)
-        self.setMinimumSize(920, 560)
+        self.resize(1408, 792)                   # taille provisoire : voir place_on_screen (pourcentage de l'écran)
+        self.setMinimumSize(*MIN_SIZE)
+        self._auto_size = None                   # dernière taille choisie par Athena (différente de la taille actuelle = tu l'as redimensionnée)
         for nom in ("athena-qt.png", "athena.ico"):                # icône ronde de la nouvelle interface, sinon l'ancienne
             ico = os.path.join(ASSETS_DIR, nom)
             if os.path.isfile(ico): self.setWindowIcon(QIcon(ico)); break
@@ -146,7 +156,7 @@ class AthenaWindow(QMainWindow):
         self.sidebar_open = bool(ui_prefs.get("sidebar", True))
         self.show_tokens = bool(ui_prefs.get("tokens", True))
         self.show_brave = bool(ui_prefs.get("brave", True))
-        self.brave_state = {"info": None, "avail": 99999}
+        self.brave_state = {"info": None, "tavily": None, "avail": 99999}
         self.doc_state = {"name": None}
 
         self._build()
@@ -156,7 +166,7 @@ class AthenaWindow(QMainWindow):
             "on_ai_text": lambda t: self.ui_queue.put(("ai_text", t)), "on_sources": lambda s: self.ui_queue.put(("sources", s)),
             "on_stop": lambda: self.ui_queue.put(("stop", "")), "on_mode": lambda m: self.ui_queue.put(("mode", m)),
             "on_private": lambda: self.ui_queue.put(("private", "")), "on_note": lambda k: self.ui_queue.put(("note", k)),
-            "on_reminder": lambda t: self.ui_queue.put(("reminder", t)), "on_reminders": lambda l: self.ui_queue.put(("reminders", l)), "on_usage": lambda i: self.ui_queue.put(("usage", i)),
+            "on_reminder": lambda t: self.ui_queue.put(("reminder", t)), "on_reminders": lambda l: self.ui_queue.put(("reminders", l)), "on_usage": lambda i: self.ui_queue.put(("usage", i)), "on_tavily": lambda i: self.ui_queue.put(("tavily", i)),
             "on_document": lambda i: self.ui_queue.put(("document", i)), "on_routine": lambda a: self.ui_queue.put(("routine", bool(a))),
             "on_action": lambda n: self.ui_queue.put(("action", n)), "on_agenda": lambda d: self.ui_queue.put(("agenda", d)),
             "on_mails": lambda d: self.ui_queue.put(("mails", d)), "on_veille": lambda d: self.ui_queue.put(("veille", d)),
@@ -174,6 +184,37 @@ class AthenaWindow(QMainWindow):
         if veille.ACTIVE and veille.CHECK_AT_START:
             threading.Thread(target=self.veille_startup_check, daemon=True).start()
 
+    # ================================================================== taille de la fenêtre
+    def place_on_screen(self, screen, center=True):
+        """Donne à la fenêtre `[affichage] taille_fenetre` % de la largeur et de la hauteur de cet écran, sans dépasser la place libre (barre des
+        tâches, bordures), et la centre. Qt compte déjà la mise à l'échelle de Windows (125 %, 150 %…)."""
+        if screen is None: return
+        full, free = screen.geometry(), screen.availableGeometry()
+        extra_w, extra_h = self.frameGeometry().width() - self.width(), self.frameGeometry().height() - self.height()      # bordures et barre de titre
+        max_w, max_h = free.width() - extra_w, free.height() - extra_h
+        self.setMinimumSize(min(MIN_SIZE[0], max_w), min(MIN_SIZE[1], max_h))
+        ratio = engine.WINDOW_PERCENT / 100
+        self.resize(min(max_w, max(self.minimumWidth(), round(full.width() * ratio))), min(max_h, max(self.minimumHeight(), round(full.height() * ratio))))
+        self._auto_size = self.size()
+        if center:
+            self.move(free.x() + (free.width() - self.width() - extra_w) // 2, free.y() + (free.height() - self.height() - extra_h) // 2)
+
+    def follow_screen(self):
+        """Fenêtre déplacée sur un autre écran : sa taille est recalculée pour lui, une fois la souris relâchée."""
+        handle = self.windowHandle()
+        if handle is None: return
+        self._screen_timer = QTimer(self); self._screen_timer.setInterval(200)
+        self._screen_timer.timeout.connect(self._fit_new_screen)
+        handle.screenChanged.connect(lambda _s: self._screen_timer.start())
+
+    def _fit_new_screen(self):
+        if _mouse_down(): return                 # déplacement en cours : on réessaie dans 0,2 s
+        self._screen_timer.stop()
+        if self.isMaximized() or self.isFullScreen() or self.isMinimized(): return
+        d = self.size() - self._auto_size
+        if max(abs(d.width()), abs(d.height())) > 3: return      # taille choisie à la main : respectée (3 px : arrondis entre écrans d'échelle différente)
+        self.place_on_screen(self.screen())
+
     # ================================================================== construction
     def _build(self):
         root = QWidget(); root.setObjectName("root"); self.setCentralWidget(root)
@@ -184,6 +225,13 @@ class AthenaWindow(QMainWindow):
         # ---------- barre latérale
         self.sidebar = Box(bg=PANEL); self.sidebar.setFixedWidth(SIDEBAR_W)
         sl = vlay(self.sidebar, (14, 16, 10, 14), 12)
+        # compteur de tokens, tout en haut, séparé des discussions par un fin filet orange
+        self.tokens_area = QWidget(); tal = vlay(self.tokens_area, (0, 0, 0, 2), 14)
+        self.tokens_box, self.tok_dot, self.tok_count, self.tok_detail = self._stat_box("Génération", 0, "Tokens générés par l'IA (masquable dans ⚙)")
+        self.tok_count.setText("0 tokens"); self.tok_detail.setText("Aucune réponse pour l'instant")
+        self.tokens_line = Box(bg="#73" + ACCENT.lstrip("#")); self.tokens_line.setFixedHeight(1)      # orange à 45 % : discret
+        tal.addWidget(self.tokens_box); tal.addWidget(self.tokens_line)
+        self.tokens_area.setVisible(self.show_tokens); sl.addWidget(self.tokens_area)
         sl.addWidget(Text("DISCUSSIONS", 13, TEXT_2, 600))
         self.new_chat_btn = Clickable(border=BORDER, radius=12); self.new_chat_btn.setToolTip("Commencer une nouvelle discussion")
         hlay(self.new_chat_btn, (14, 10, 14, 10), 8)
@@ -210,11 +258,10 @@ class AthenaWindow(QMainWindow):
         hl.addWidget(self.sidebar_btn)
         brand = QWidget(); bl = hlay(brand, (0, 0, 0, 0), 10)
         bl.addWidget(Dot(12, ACCENT)); bl.addWidget(Text("Athena", 18, TEXT, 600))
-        self.tokens_box, self.tok_dot, self.tok_count, self.tok_detail = self._stat_box("Génération", 14,
-            "Tokens générés par l'IA (masquable dans ⚙)")
-        self.brave_box, self.brave_dot, self.brave_count, self.brave_detail = self._stat_box("Brave", 8, "")
-        self.tokens_box.setVisible(False); self.brave_box.setVisible(False)
-        bl.addSpacing(4); bl.addWidget(self.tokens_box); bl.addWidget(self.brave_box); bl.addStretch(1)
+        self.brave_box, self.brave_dot, self.brave_count, self.brave_detail = self._stat_box("Brave", 14, "")
+        self.tavily_box, self.tavily_dot, self.tavily_count, self.tavily_detail = self._stat_box("Tavily", 8, "")
+        self.brave_box.setVisible(False); self.tavily_box.setVisible(False)
+        bl.addSpacing(4); bl.addWidget(self.brave_box); bl.addWidget(self.tavily_box); bl.addStretch(1)
         hl.addWidget(brand, 1)
         # pastille « Rappels » (menu déroulant : liste, modification, suppression)
         self.rem_items, self.rem_editing = [], None
@@ -227,7 +274,7 @@ class AthenaWindow(QMainWindow):
         hlay(self.rem_count, (6, 0, 6, 0)).addWidget(self.rem_count_text)
         self.rem_count.setVisible(False); rl_.addWidget(self.rem_count); rl_.addWidget(Icon("expand_more", 18, TEXT_2))
         self.rem_pill.setVisible(bool(engine.REMINDERS_ACTIVE)); self.rem_pill.clicked.connect(self.toggle_reminders)
-        self.rem_pill.setMinimumWidth(self.rem_pill.sizeHint().width() + 14)          # ne jamais rogner « Rappels » (c'est la pastille d'état qui cède)
+        self._fit_width(self.rem_pill, 14)          # ne jamais rogner « Rappels » (c'est la pastille d'état qui cède)
         hl.addWidget(self.rem_pill)
         # pastille « News IA »
         self.veille_pill = Clickable(bg=SURFACE, radius=18); self.veille_pill.setFixedHeight(36)
@@ -244,7 +291,8 @@ class AthenaWindow(QMainWindow):
         # pastille d'état
         self.status_pill = Box(bg=SURFACE, radius=18); self.status_pill.setFixedHeight(36)
         sp = hlay(self.status_pill, (14, 0, 14, 0), 8)
-        self.status_dot = Dot(8, DOT_OFF); self.status_label = Text("Hors ligne", 14, TEXT_2)
+        self.status_dot = Dot(8, DOT_OFF); self.status_label = ElideLabel("Hors ligne", 14, TEXT_2)
+        self.status_label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred); self.status_label.setMinimumWidth(50)   # se raccourcit (« … ») si la place manque
         sp.addWidget(self.status_dot); sp.addWidget(self.status_label)
         hl.addWidget(self.status_pill)
         self.settings_btn = IconButton("settings", 22, TEXT_2, 40, "Réglages"); self.settings_btn.clicked.connect(self.open_settings)
@@ -327,6 +375,14 @@ class AthenaWindow(QMainWindow):
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}""")
         return sc
 
+    @staticmethod
+    def _fit_width(box, extra=0):
+        """Largeur minimale = celle du contenu ACTUEL (Qt garde sinon en mémoire la taille du texte précédent) : un encart n'est jamais rogné."""
+        for child in [*box.findChildren(QWidget), box]:
+            child.updateGeometry()
+            if child.layout(): child.layout().invalidate()
+        box.setMinimumWidth(box.sizeHint().width() + extra)
+
     def _stat_box(self, title, left_margin, tip):
         """Encart de l'en-tête (« Génération », « Brave ») : point, titre, valeur en gras, ligne de détail."""
         box = Box(bg=SURFACE, border=BORDER, radius=12)
@@ -334,7 +390,7 @@ class AthenaWindow(QMainWindow):
         lay = vlay(box, (12, 6, 12, 6), 2)
         top = QWidget(); tl = hlay(top, (0, 0, 0, 0), 8)
         dot = Dot(8, TEXT_2); count = Text("", 12, TEXT, 600)
-        tl.addWidget(dot); tl.addWidget(Text(title, 12, TEXT_2)); tl.addWidget(count)
+        tl.addWidget(dot); tl.addWidget(Text(title, 12, TEXT_2)); tl.addWidget(count); tl.addStretch(1)
         detail = Text("", 12, TEXT_2)
         lay.addWidget(top); lay.addWidget(detail)
         return box, dot, count, detail
@@ -358,7 +414,7 @@ class AthenaWindow(QMainWindow):
         pl.addWidget(Text("AFFICHAGE", 13, TEXT_2, 600))
         self.tokens_switch, self.brave_switch = Switch(self.show_tokens), Switch(self.show_brave)
         self.tokens_switch.toggled.connect(self.toggle_tokens); self.brave_switch.toggled.connect(self.toggle_brave)
-        for label, sw in (("Compteur de tokens (en haut)", self.tokens_switch), ("Compteur Brave (en haut)", self.brave_switch)):
+        for label, sw in (("Compteur de tokens (colonne de gauche)", self.tokens_switch), ("Compteurs Brave et Tavily (en haut)", self.brave_switch)):
             pl.addWidget(row(Text(label, 14, TEXT), None, sw, spacing=8))
         pl.addWidget(Text("La voix, la pause de fin de phrase, le modèle et les mots-clés de recherche se règlent dans config.toml.", 13, TEXT_2, wrap=True))
         pl.addStretch(1)
@@ -396,7 +452,7 @@ class AthenaWindow(QMainWindow):
         n = len(self.rem_items)
         self.rem_count.setVisible(n > 0); self.rem_count_text.setText(str(n))
         self.rem_pill.setMinimumWidth(0); self.rem_pill.layout().activate()
-        self.rem_pill.setMinimumWidth(self.rem_pill.sizeHint().width())               # jamais rognée : c'est la pastille d'état qui cède
+        self._fit_width(self.rem_pill, 14)               # jamais rognée : c'est la pastille d'état qui cède
         if self.rem_editing and not any(i["id"] == self.rem_editing for i in self.rem_items): self.rem_editing = None
         if self.rem_panel.isVisible(): self.build_reminders_list()
 
@@ -584,7 +640,7 @@ class AthenaWindow(QMainWindow):
     def set_status(self, text):
         active = any(k in text for k in ACTIVE_STATUS)
         self.status_dot.set_color(ACCENT if active else DOT_OFF)
-        self.status_label.setText(text.replace("...", "…"))
+        self.status_label.setText(text.replace("...", "…")); self.status_pill.setToolTip(text)
         self.status_label.set_color(TEXT if active else TEXT_2)
 
     def set_run_button(self, state):
@@ -595,32 +651,43 @@ class AthenaWindow(QMainWindow):
         self.audio_out_text.setText(self.audio_out or "Par défaut de Windows")
         self.audio_note.setText("" if self.audio_confirmed else "Pas encore choisi : la fenêtre s'ouvrira au premier allumage du micro.")
 
-    def refresh_brave(self):
-        info = self.brave_state["info"]
-        ok = (isinstance(info, dict) and isinstance(info.get("used"), int) and isinstance(info.get("limit"), int)
-              and not isinstance(info.get("used"), bool) and info["limit"] > 0 and info["used"] >= 0)
-        self.brave_box.setVisible(bool(self.show_brave and ok and self.brave_state["avail"] >= BRAVE_MIN_WIDTH))
-        if not ok: return
+    @staticmethod
+    def _quota_level(info):
+        """(utilisé, plafond, seuil de pause, niveau) ; niveau 0 = normal, 1 = alerte, 2 = en pause. None si les données sont inutilisables."""
+        def num(v): return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        if not isinstance(info, dict) or not num(info.get("used")) or not num(info.get("limit")) or not info["limit"]: return None
         used, limit = info["used"], info["limit"]
-        def threshold(key, default):
-            v = info.get(key)
-            return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
-        warn, block = threshold("warn", int(limit * 0.9)), threshold("block", 0)
-        level = 2 if (block > 0 and used >= block) else 1 if (warn > 0 and used >= warn) else 0
-        self.brave_count.setText(f"{used} / {limit}")
-        self.brave_dot.set_color((VEILLE_FIT_COLORS["no"], ACCENT, TEXT_2)[2 - level])
-        self.brave_box.style(border=(BORDER, ACCENT, VEILLE_FIT_COLORS["no"])[level])
-        self.brave_box.glow((None, ACCENT, VEILLE_FIT_COLORS["no"])[level])
-        official = info.get("source") == "brave"
-        self.brave_detail.setText("Brave en pause" if level == 2 else "quota bientôt atteint" if level == 1 else
-                                  "requêtes ce mois-ci" if official else "recherches ce mois-ci")
-        self.brave_box.setToolTip(
-            (f"Quota presque atteint : Brave est mis en pause à {block} requêtes (les recherches continuent avec les autres moteurs). "
-             if level == 2 else f"Quota bientôt atteint : Brave sera mis en pause à {block} requêtes. " if (level == 1 and block > 0) else "") + (
-            "Requêtes comptées par Brave lui-même ce mois-ci, tous usages confondus (Athena, Open WebUI…) ; Brave met ses chiffres à jour avec 5 à 10 minutes de retard. "
-            if official else
-            "Recherches faites par Athena avec l'API Brave ce mois-ci. Les autres usages de ton SearXNG (Open WebUI…) ne sont pas comptés "
-            "(pour les voir : clé d'administration Brave dans ATHENA_BRAVE_ADMIN_KEY). ") + "Le quota gratuit est d'environ 1 000 par mois (masquable dans ⚙).")
+        warn = info["warn"] if num(info.get("warn")) else int(limit * 0.9)
+        block = info["block"] if num(info.get("block")) else 0
+        return used, limit, block, 2 if (block and used >= block) else 1 if (warn and used >= warn) else 0
+
+    def refresh_brave(self):
+        """Encarts Brave et Tavily : gris en temps normal, orange quand le quota du mois approche (alerte_brave, alerte_tavily), rouges en pause."""
+        brave, tavily = self._quota_level(self.brave_state["info"]), self._quota_level(self.brave_state["tavily"])
+        want_b = bool(self.show_brave and brave)
+        want_t = bool(self.show_brave and tavily)
+        avail = self.brave_state["avail"]
+        show_b = want_b and avail >= BRAVE_MIN_WIDTH
+        show_t = want_t and avail >= (QUOTA2_MIN_WIDTH if show_b else BRAVE_MIN_WIDTH)
+        self.brave_box.setVisible(show_b); self.tavily_box.setVisible(show_t)
+        if want_b:
+            official = self.brave_state["info"].get("source") == "brave"
+            self._fill_quota("Brave", brave, self.brave_box, self.brave_dot, self.brave_count, self.brave_detail,
+                "Requêtes comptées par Brave lui-même ce mois-ci, tous usages confondus (avec 5 à 10 minutes de retard)." if official else
+                "Recherches faites par Athena avec l'API Brave ce mois-ci (les autres usages de ta clé ne sont pas comptés).")
+        if want_t:
+            self._fill_quota("Tavily", tavily, self.tavily_box, self.tavily_dot, self.tavily_count, self.tavily_detail,
+                "Crédits Tavily utilisés ce cycle, comptés par Tavily lui-même.")
+
+    def _fill_quota(self, name, state, box, dot, count, detail, source):
+        used, limit, block, level = state
+        color = (None, ACCENT, VEILLE_FIT_COLORS["no"])[level]
+        count.setText(f"{used} / {limit}")
+        dot.set_color(color or TEXT_2); box.style(border=color or BORDER); box.glow(color)
+        detail.setText(f"{name} en pause" if level == 2 else "quota bientôt atteint" if level == 1 else "Crédits utilisés")
+        self._fit_width(box)       # jamais rogné : c'est la pastille d'état qui se raccourcit
+        box.setToolTip((f"Quota presque atteint : {name} est en pause, les recherches continuent avec les autres moteurs. " if level == 2 else
+                        ("Quota bientôt atteint. " if level == 1 else "") + (f"{name} sera mis en pause à {block}. " if block else "")) + source + " Masquable dans ⚙.")
 
     def flash_hint(self, msg):
         self.hint.setText(msg); self.hint.set_color(ACCENT)
@@ -1071,7 +1138,6 @@ class AthenaWindow(QMainWindow):
             self.tok_dot.set_color(ACCENT if running else TEXT_2)
             self.tok_count.setText(f"{data.get('tokens', 0)} tokens")
             self.tok_detail.setText(f"{data.get('elapsed', 0):.1f} s" if running else f"{data.get('tps', 0):.1f} tokens/s  ·  {data.get('elapsed', 0):.1f} s")
-            self.tokens_box.setVisible(self.show_tokens)
         elif msg_type == "status":
             self.set_status(data)
             thinking = any(k in data for k in THINKING_STATUS)
@@ -1105,6 +1171,9 @@ class AthenaWindow(QMainWindow):
             self.set_veille_badge(state=data)
         elif msg_type == "mails":
             self.pending_mails = data if self.mails_ok(data) else None
+        elif msg_type == "tavily":
+            self.brave_state["tavily"] = data if isinstance(data, dict) else None
+            self.refresh_brave()
         elif msg_type == "usage":
             self.brave_state["info"] = data if isinstance(data, dict) else None
             self.refresh_brave()
@@ -1257,7 +1326,7 @@ class AthenaWindow(QMainWindow):
 
     def toggle_tokens(self, on):
         self.show_tokens = bool(on)
-        if not self.show_tokens: self.tokens_box.setVisible(False)
+        self.tokens_area.setVisible(self.show_tokens)
         self._save_ui_pref("tokens", self.show_tokens)
 
     def toggle_brave(self, on):
@@ -1342,9 +1411,10 @@ def main():
     app.setStyleSheet(f"QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px 8px; font-size: 13px; }}")
     load_icon_font(ASSETS_DIR)
     win = AthenaWindow()
+    win.place_on_screen(app.primaryScreen())                   # fenêtre en % de l'écran, centrée
     win.show()
-    screen = app.primaryScreen().availableGeometry()           # fenêtre centrée au démarrage
-    win.move(screen.center() - win.rect().center())
+    win.place_on_screen(app.primaryScreen())                   # de nouveau : les bordures de la fenêtre sont maintenant connues
+    win.follow_screen()
     win.begin()
     return app.exec()
 

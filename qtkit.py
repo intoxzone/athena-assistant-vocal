@@ -94,6 +94,7 @@ class ElideLabel(QWidget):
 
     def setText(self, t): self._text = t; self.updateGeometry(); self.update()
     def text(self): return self._text
+    def set_color(self, c): self._color = c; self.update()
 
     def _lines(self, width):
         fm = QFontMetrics(self._font)

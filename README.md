@@ -8,9 +8,9 @@ Le but : un assistant utile au quotidien qui garde tes données chez toi. Le mod
 
 ## Aperçu
 
-Une interface sombre et sobre : l'historique des discussions à gauche, la conversation au centre, les compteurs et le menu des rappels en haut.
+Une interface sombre et sobre : le compteur de tokens et l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et le menu des rappels en haut.
 
-**Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Le compteur « Brave », en haut, suit le quota de recherches du mois.
+**Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
 
 ![Une réponse avec ses sources](docs/captures/Athena-1.png)
 
@@ -26,7 +26,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 - **Deux modes** : écrit (clavier, par défaut) et oral (micro). Le micro-interrupteur bascule de l'un à l'autre ; la voix n'est chargée qu'à la première activation du micro.
 - **Réveil par la voix** : dis « Athena », puis ta question. Commandes « stop », « mets-toi en veille », « déconnecte ».
-- **Recherche web** avec sources cliquables sous la réponse (par l'API de **[Brave](https://brave.com/search/api/)** appelée en direct, sans serveur, ou par ta propre instance [SearXNG](https://docs.searxng.org) si tu en as une). Chaque source indique le moteur qui l'a trouvée (« via Brave », ou « via Google », « via Bing » avec SearXNG). Le compteur « Brave », en haut, affiche les requêtes du mois (« 40 / 1000 ») : il passe à l'orange vers 900 et, vers 995 (réglable), Athena cesse d'interroger Brave pour ne pas dépasser le quota gratuit. Avec une clé d'administration Brave, le chiffre vient de Brave lui-même et compte aussi les autres usages de ta clé. Une recherche de secours, **[Tavily](https://tavily.com)** (facultative, quota gratuit), prend le relais quand Brave est en pause, bloqué ou en panne.
+- **Recherche web** avec sources cliquables sous la réponse (par l'API de **[Brave](https://brave.com/search/api/)** appelée en direct, sans serveur, ou par ta propre instance [SearXNG](https://docs.searxng.org) si tu en as une). Chaque source indique le moteur qui l'a trouvée (« via Brave », ou « via Google », « via Bing » avec SearXNG). Avec `fournisseur = "mixte"`, Brave, Tavily et ton SearXNG sont interrogés en même temps et les sources alternent : une de chacun. Les encarts « Brave » et « Tavily », en haut, affichent la consommation du mois : orange vers 900 (réglable), puis rouge quand Athena met ce fournisseur en pause, un peu avant la limite, et continue avec les autres. Avec une clé d'administration Brave, le chiffre vient de Brave lui-même et compte aussi les autres usages de ta clé. Une recherche de secours, **[Tavily](https://tavily.com)** (facultative, quota gratuit), prend le relais quand Brave est en pause, bloqué ou en panne.
 - **Lecture d'une page web** : colle un lien ou clique sur « Lire » sous une source, Athena résume la page.
 - **Lecture automatique des sources** : après une recherche, « résume tout » ou « lis les 2 premiers articles » lit les premières sources et en fait un court résumé, avec le numéro de chaque source.
 - **Documents joints** : PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), OpenDocument (`.odt`) et fichiers texte (`.txt`, `.md`, `.csv`…). **Glisse le fichier dans la fenêtre**, clique sur le trombone, ou colle-le (Ctrl+V d'un fichier copié, ou son chemin), puis demande un résumé ou pose une question : « résume le document », « résume la page 3 », « quel est le budget ? ». Athena ne donne au modèle que les passages utiles, cite la page ou la partie, et le contenu reste sur ton PC. Les PDF scannés (images) ne sont pas lus.
@@ -139,7 +139,7 @@ copy config.exemple.toml config.toml
 Ouvre `config.toml` : le fichier est commenté ligne par ligne. Tout réglage absent garde sa valeur par défaut, et une erreur de saisie n'empêche jamais Athena de démarrer (un message `[Config]` s'affiche).
 
 À régler en priorité :
-- ta recherche web : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `brave`, `searxng` ou `tavily` ;
+- ta recherche web : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
 - ta ville et tes coordonnées : `[emploi]` et `[routine]` (Paris par défaut) ;
 - ton prénom pour la salutation vocale : `[ecoute] prenom` (facultatif) ;
 - le nom de ton micro dans les profils `[profils.N]`, pour ajuster le volume (facultatif).

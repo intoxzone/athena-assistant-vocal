@@ -95,6 +95,7 @@ DOC_WIKI_HOST = "fr.wikipedia.org"   # Wikipédia interrogée (seul un site *.wi
 DOC_SENTENCES = 18                # longueur d'un exposé quand l'utilisateur n'en demande aucune (en phrases)
 NOTE_MEMORY = True                # mention « réponse de mémoire, non vérifiée » sous les réponses de connaissance faites sans recherche
 NOTE_MEMORY_MIN_WORDS = 25        # ... seulement si la réponse compte au moins ce nombre de mots (pas pour « bonjour », « merci »...)
+WINDOW_PERCENT = 73               # taille de la fenêtre, en % de la largeur et de la hauteur de l'écran (réglage [affichage] taille_fenetre)
 BRAVE_COUNTER = True              # compter les recherches faites avec l'API Brave et les afficher en haut (réglage [affichage] compteur_brave)
 BRAVE_QUOTA = 1000                # quota gratuit mensuel de Brave (environ 1 000 recherches ; réglage [recherche] quota_brave)
 BRAVE_QUOTA_ENGINE = "braveapi"   # nom, dans SearXNG, du moteur qui consomme ce quota (réglage [recherche] moteur_quota)
@@ -110,7 +111,11 @@ PDF_PASSAGE_CHARS = 1400          # taille d'un passage (caractères)
 PDF_PART_CHARS = 3000                # taille d'une « partie » d'un texte ou d'un Word (réglage [document] taille_partie)
 PDF_NOTES_MAX_CHARS = 6000        # au-delà, les notes de lecture sont condensées avant la synthèse finale
 TAVILY_ACTIVE = True              # utiliser Tavily en secours (Brave en pause, SearXNG en panne) si la clé existe (réglage [recherche] tavily)
-SEARCH_PROVIDER = "auto"          # fournisseur de la recherche web : auto | brave | searxng | tavily (réglage [recherche] fournisseur)
+SEARCH_PROVIDER = "auto"          # fournisseur de la recherche web : auto | mixte | brave | searxng | tavily (réglage [recherche] fournisseur)
+MIX_SEARX_ENGINES = ["google cse", "bing"]   # mode « mixte » : moteurs demandés à SearXNG, SANS Brave, déjà interrogé en direct (réglage [recherche] moteurs_mixte)
+MIX_TIMEOUT = 15.0                # mode « mixte » : secondes d'attente maximum ; un fournisseur plus lent est ignoré pour cette recherche
+TAVILY_WARN = 900                 # à partir de ce nombre de crédits ce cycle : l'encart Tavily passe à l'orange (réglage [recherche] alerte_tavily ; 0 = jamais)
+TAVILY_BLOCK = 990                # à partir de ce nombre : plus aucune recherche envoyée à Tavily (réglage [recherche] blocage_tavily ; 0 = seulement la réserve)
 BRAVE_KEY_ENV = "ATHENA_BRAVE_KEY"   # variable d'environnement avec ta clé de RECHERCHE Brave (≠ clé d'administration ATHENA_BRAVE_ADMIN_KEY)
 BRAVE_COUNTRY = "FR"             # pays des résultats demandés à Brave en direct (réglage [recherche] brave_pays)
 BRAVE_LANG = "fr"                # langue des résultats demandés à Brave en direct (réglage [recherche] brave_langue)
@@ -289,6 +294,7 @@ def searx_failed_engines(data):
 
 
 _usage = None                  # compteur mensuel des recherches Brave (créé à la première utilisation)
+_TAVILY_NOTIFY = None          # appelé quand les crédits Tavily changent (voir AssistantEngine._emit_tavily)
 _USAGE_NOTIFY = None           # appelé après chaque recherche comptée : l'interface met son compteur à jour (voir AssistantEngine._emit_usage)
 
 
@@ -350,6 +356,25 @@ def _tavily_fail(e):
     if first: print(f"[Recherche] {e} : Tavily en pause {pause // 60 if pause >= 120 else pause} {'min' if pause >= 120 else 's'}.")
 
 
+def _tavily_cap(limit):
+    """Nombre de crédits à partir duquel Tavily est mis en pause : le plus bas de `TAVILY_BLOCK` et de (plafond - réserve). None si rien n'est connu."""
+    caps = ([TAVILY_BLOCK] if TAVILY_BLOCK > 0 else []) + ([max(0, limit - TAVILY_RESERVE)] if limit is not None else [])
+    return min(caps) if caps else None
+
+
+def tavily_info():
+    """{"used", "limit", "warn", "block"} : crédits Tavily du cycle pour l'encart du haut, ou None tant qu'ils ne sont pas connus."""
+    with _tavily_lock: used, limit = _tavily["used"], _tavily["limit"]
+    if used is None or not limit: return None
+    return {"used": used, "limit": limit, "warn": TAVILY_WARN, "block": max(1, _tavily_cap(limit))}
+
+
+def _tavily_notify():
+    if _TAVILY_NOTIFY:
+        try: _TAVILY_NOTIFY()
+        except Exception: pass
+
+
 def tavily_refresh_usage():
     """Lit chez Tavily les crédits utilisés / le plafond du cycle (GET /usage, ne coûte aucun crédit)."""
     key = get_secret(TAVILY_KEY_ENV) if TAVILY_ACTIVE else None
@@ -361,11 +386,12 @@ def tavily_refresh_usage():
         return False
     with _tavily_lock:
         _tavily.update(used=used, limit=limit, checked=time.time(), error="")
+    _tavily_notify()
     return True
 
 
 def tavily_available():
-    """Tavily est utilisable : activé, clé présente, pas en pause, et des crédits au-dessus de la réserve."""
+    """Tavily est utilisable : activé, clé présente, pas en pause, et moins de crédits utilisés que `_tavily_cap`."""
     if not TAVILY_ACTIVE or not get_secret(TAVILY_KEY_ENV): return False
     now = time.time()
     with _tavily_lock:
@@ -375,7 +401,8 @@ def tavily_available():
     with _tavily_lock:
         if _tavily["off_until"] > time.time(): return False
         used, limit = _tavily["used"], _tavily["limit"]
-    return not (used is not None and limit is not None and used >= limit - TAVILY_RESERVE)
+    cap = _tavily_cap(limit)
+    return not (used is not None and cap is not None and used >= cap)
 
 
 def _tavily_call(query, time_range=None, limit=8):
@@ -389,6 +416,7 @@ def _tavily_call(query, time_range=None, limit=8):
     with _tavily_lock:
         if _tavily["used"] is not None: _tavily["used"] += 1                   # une recherche « basic » = 1 crédit (relu chez Tavily toutes les 10 min)
         used, cap = _tavily["used"], _tavily["limit"]
+    _tavily_notify()
     print(f"[Recherche] Tavily : {len(found)} résultat(s)" + (f" (crédits du cycle : {used} / {cap})" if used is not None and cap else ""))
     return found, False
 
@@ -404,12 +432,14 @@ def searx_configured():
     return bool(SEARX_URL and get_secret("ATHENA_SEARX_PASSWORD"))
 
 
-def search_mode():
-    """Fournisseur principal de la recherche web : « searxng » (ton serveur), « brave » (API Brave en direct, clé ATHENA_BRAVE_KEY) ou « tavily »
+def search_mode(mixed=True):
+    """Fournisseur principal de la recherche web : « mixte » (tous ceux qui sont configurés à la fois, voir mixed_search ; avec mixed=False, traité
+    comme « auto » : offres d'emploi), « searxng » (ton serveur), « brave » (API Brave en direct, clé ATHENA_BRAVE_KEY) ou « tavily »
     (clé ATHENA_TAVILY_KEY seule). Chaîne vide : rien n'est configuré. Réglage [recherche] fournisseur : « auto » (SearXNG s'il est configuré, sinon
     Brave, sinon Tavily) ou un nom précis (sans repli sur un autre fournisseur s'il n'est pas configuré). Tavily reste toujours le secours des deux autres."""
     avail = {"searxng": searx_configured(), "brave": bool(get_secret(BRAVE_KEY_ENV)), "tavily": bool(TAVILY_ACTIVE and get_secret(TAVILY_KEY_ENV))}
     wanted = str(SEARCH_PROVIDER or "auto").strip().lower()
+    if wanted == "mixte" and mixed: return "mixte" if any(avail.values()) else ""
     if wanted in avail: return wanted if avail[wanted] else ""
     for name in ("searxng", "brave", "tavily"):
         if avail[name]: return name
@@ -443,6 +473,22 @@ def _count_brave():
         except Exception: pass
 
 
+def _brave_call(query, time_range=None, limit=8, page=1):
+    """(résultats, raison). raison="" : Brave a répondu (même sans résultat) ; sinon pourquoi il n'a pas répondu (bloqué, en pause, en erreur)."""
+    if brave_level() >= 2: return [], "quota presque atteint"
+    with _brave_lock:
+        if _brave["off_until"] > time.time(): return [], _brave["error"] or "en pause"
+    try:
+        found = brave_mod.search(get_secret(BRAVE_KEY_ENV), query, count=min(max(limit, 1), 20), time_range=time_range, page=page,
+                                 country=BRAVE_COUNTRY, lang=BRAVE_LANG)
+    except brave_mod.BraveError as e:
+        _brave_fail(e)
+        return [], str(e)
+    _count_brave()
+    print(f"[Recherche] Brave : {len(found)} résultat(s)")
+    return found, ""
+
+
 def direct_search(query, time_range=None, limit=8, page=1):
     """Recherche web SANS SearXNG (modes « brave » et « tavily ») : Brave en direct, Tavily en secours (Brave en pause, en erreur ou bloqué à `BRAVE_BLOCK`).
     Retourne (résultats, pannes). `pannes` = [(nom, raison)] des fournisseurs qui n'ont pas répondu, seulement s'il n'y a aucun résultat ;
@@ -451,22 +497,8 @@ def direct_search(query, time_range=None, limit=8, page=1):
     failed = []
     if page > 1 and mode != "brave": return [], []
     if mode == "brave":
-        why = ""
-        if brave_level() >= 2: why = "quota presque atteint"
-        else:
-            with _brave_lock:
-                if _brave["off_until"] > time.time(): why = _brave["error"] or "en pause"
-        if not why:
-            try:
-                found = brave_mod.search(get_secret(BRAVE_KEY_ENV), query, count=min(max(limit, 1), 20), time_range=time_range, page=page,
-                                         country=BRAVE_COUNTRY, lang=BRAVE_LANG)
-            except brave_mod.BraveError as e:
-                _brave_fail(e)
-                why = str(e)
-            else:
-                _count_brave()
-                print(f"[Recherche] Brave : {len(found)} résultat(s)")
-                return found, []                                   # même sans résultat : Brave a répondu, ce n'est pas une panne
+        found, why = _brave_call(query, time_range, limit, page)
+        if not why: return found, []                               # même sans résultat : Brave a répondu, ce n'est pas une panne
         failed.append(("brave", why[:60]))
         if page > 1: return [], failed
     if not (TAVILY_ACTIVE and get_secret(TAVILY_KEY_ENV)): return [], failed or [("tavily", "clé absente")]
@@ -482,6 +514,84 @@ def direct_data(query, time_range=None, limit=8, page=1):
     found, failed = direct_search(query, time_range, limit, page)
     data = {"results": found}
     if not found and failed: data["unresponsive_engines"] = [[n, r] for n, r in failed]
+    return data
+
+
+# ------------------------------------------------------------------ Recherche « mixte » : Brave, Tavily et SearXNG en même temps
+def _searx_mix_call(query, time_range=None, limit=8):
+    """(résultats, raison) de ton SearXNG pour la recherche mixte : seulement `MIX_SEARX_ENGINES`, jamais Brave (déjà interrogé en direct : sinon
+    chaque question coûterait deux requêtes de son quota)."""
+    names = [str(n).strip() for n in MIX_SEARX_ENGINES]
+    names = [n for n in names if n and n != BRAVE_QUOTA_ENGINE] or ["google cse", "bing"]
+    try:
+        r = requests.get(SEARX_URL, params={"q": query, "format": "json", "engines": ",".join(names), **({"time_range": time_range} if time_range else {})},
+                         timeout=10, auth=(searx_user(), get_secret("ATHENA_SEARX_PASSWORD")))
+        r.raise_for_status()
+        data = r.json()
+    except (requests.exceptions.RequestException, ValueError) as e:
+        return [], f"SearXNG injoignable ({type(e).__name__})"      # jamais l'adresse
+    note_searx_response(data)                                       # 0 requête Brave attendue ; comptée quand même si ton serveur en a fait une
+    found = [dict(x, provider="searxng") for x in (data.get("results") or []) if isinstance(x, dict)][:limit]
+    if not found:
+        failed = searx_failed_engines(data)
+        if failed: return [], searx_failed_text(failed, True)
+    print(f"[Recherche] SearXNG : {len(found)} résultat(s)")
+    return found, ""
+
+
+def _url_key(url):
+    """Adresse simplifiée pour reconnaître la même page trouvée par deux fournisseurs (http/https, www., « / » final et ancre ignorés)."""
+    return re.sub(r"^https?://(www\.)?", "", str(url).strip(), flags=re.I).split("#")[0].rstrip("/").lower()
+
+
+def interleave_results(lists):
+    """Un résultat de chaque liste à tour de rôle, sans doublon : si une page a déjà été prise, la liste donne sa suivante. Liens http(s) seulement."""
+    queues, seen, out = [list(x) for x in lists], set(), []
+    while any(queues):
+        for q in queues:
+            while q:
+                res = q.pop(0)
+                url = str(res.get("url") or "").strip() if isinstance(res, dict) else ""
+                if not url.lower().startswith(("http://", "https://")) or _url_key(url) in seen: continue
+                seen.add(_url_key(url))
+                out.append(res)
+                break
+    return out
+
+
+def mixed_data(query, periods=(None,), limit=8):
+    """Recherche mixte, sous la forme d'une réponse SearXNG : Brave, Tavily et SearXNG interrogés en même temps, résultats alternés (les 3 premiers
+    viennent donc des 3 fournisseurs). `periods` : périodes essayées dans l'ordre par chaque fournisseur tant qu'il ne trouve rien.
+    Un fournisseur non configuré est ignoré ; en panne, en pause ou trop lent (`MIX_TIMEOUT`), les autres complètent."""
+    def tavily_call(q, tr, n):
+        found, err = _tavily_call(q, tr, n)
+        return found, "indisponible ou en erreur" if err else ""
+    calls = []
+    if get_secret(BRAVE_KEY_ENV): calls.append(("Brave", _brave_call))
+    if TAVILY_ACTIVE and get_secret(TAVILY_KEY_ENV): calls.append(("Tavily", tavily_call))
+    if searx_configured(): calls.append(("SearXNG", _searx_mix_call))
+    answers = {}
+    deadline = time.monotonic() + MIX_TIMEOUT
+    def work(name, call):
+        found, why = [], ""
+        try:
+            for tr in periods:
+                if time.monotonic() >= deadline: break             # trop tard : inutile de consommer une requête de plus
+                found, why = call(query, tr, limit)
+                if found or why: break
+        except Exception as e:
+            found, why = [], f"erreur ({type(e).__name__})"
+        answers[name] = (found, why)
+    threads = [threading.Thread(target=work, args=c, daemon=True) for c in calls]
+    for t in threads: t.start()
+    for t in threads: t.join(max(0.0, deadline - time.monotonic()))
+    done = [(name, *answers.get(name, ([], "trop lent"))) for name, _ in calls]
+    print("[Recherche] mixte : " + ", ".join(f"{name} {why or len(found)}" for name, found, why in done))
+    results = interleave_results([found for _, found, _ in done])
+    data = {"results": results}
+    if not results:
+        failed = [[name, why[:60]] for name, _, why in done if why]
+        if failed: data["unresponsive_engines"] = failed
     return data
 
 
@@ -526,7 +636,10 @@ def engines_label(names):
 
 def via_of(res):
     """Moteur(s) d'un résultat SearXNG (champ `engines`, sinon `engine`), prêt à afficher."""
-    return engines_label((res.get("engines") if isinstance(res, dict) else None) or [res.get("engine") if isinstance(res, dict) else None])
+    label = engines_label((res.get("engines") if isinstance(res, dict) else None) or [res.get("engine") if isinstance(res, dict) else None])
+    if isinstance(res, dict) and res.get("provider") == "searxng":  # recherche mixte : on dit aussi que le lien vient de ton serveur
+        return f"SearXNG ({label})" if label else "SearXNG"
+    return label
 
 
 def greeting_text():
@@ -668,6 +781,7 @@ _CONFIG_MAP = [
     ("documentaire", "max_caracteres", "DOC_MAX_CHARS",    int,   (1000, 12000)),
     ("documentaire", "wikipedia",    "DOC_WIKI_HOST",      str,   None),
     ("documentaire", "phrases",      "DOC_SENTENCES",      int,   (5, 80)),
+    ("affichage", "taille_fenetre",  "WINDOW_PERCENT",     int,   (40, 100)),
     ("affichage", "compteur_brave",  "BRAVE_COUNTER",      bool,  None),
     ("recherche", "quota_brave",     "BRAVE_QUOTA",        int,   (1, 10000000)),
     ("recherche", "moteur_quota",    "BRAVE_QUOTA_ENGINE", str,   None),
@@ -687,6 +801,9 @@ _CONFIG_MAP = [
     ("recherche", "fournisseur",     "SEARCH_PROVIDER",    str,   None),
     ("recherche", "brave_pays",      "BRAVE_COUNTRY",      str,   None),
     ("recherche", "brave_langue",    "BRAVE_LANG",         str,   None),
+    ("recherche", "moteurs_mixte",   "MIX_SEARX_ENGINES",  list,  None),
+    ("recherche", "blocage_tavily",  "TAVILY_BLOCK",       int,   (0, 10000000)),
+    ("recherche", "alerte_tavily",   "TAVILY_WARN",        int,   (0, 10000000)),
     ("recherche", "alerte_brave",    "BRAVE_WARN",         int,   (0, 10000000)),
     ("recherche", "blocage_brave",   "BRAVE_BLOCK",        int,   (0, 10000000)),
     ("recherche", "moteurs_si_bloque", "BRAVE_BLOCK_ENGINES", list, None),
@@ -1420,7 +1537,7 @@ def search_jobs_web(keywords, city, contract=None, limit=None):
     Retourne [{title, site, snippet, url}]. Les liens renvoient souvent vers une page de résultats d'un site d'emploi."""
     limit = limit or JOB_MAX
     password = get_secret("ATHENA_SEARX_PASSWORD")
-    mode = search_mode()
+    mode = search_mode(mixed=False)                           # offres d'emploi : un seul fournisseur (il faut des pages de résultats, pas un mélange)
     if not mode: raise JobError(search_not_configured_text())
     q = " ".join(x for x in ("offres emploi", keywords, contract, f'"{city}"') if x)       # ville entre guillemets : le moteur doit la trouver
     raw = []
@@ -1579,6 +1696,11 @@ def searx_search(query, limit=6, time_range="day"):
     mode = search_mode()
     if not mode: raise RoutineError(search_not_configured_text())
     failed = []
+    if mode == "mixte":                                            # Brave + Tavily + SearXNG à la fois (voir mixed_data)
+        data = mixed_data(query, [time_range, "week"] if time_range and time_range != "week" else [time_range], max(limit, 6))
+        failed = searx_failed_engines(data)
+        if failed: raise RoutineError(f"la recherche web est en panne (moteurs sans réponse : {searx_failed_text(failed, True)})")
+        return clean_results(data["results"])[:limit]
     if mode != "searxng":                                          # sans SearXNG : Brave en direct, Tavily en secours (voir direct_search)
         for tr in ([time_range, "week"] if time_range else [None]):
             data = direct_data(query, tr, max(limit, 6))
@@ -2181,7 +2303,8 @@ class AssistantEngine:
         self._pdf_used_model = False               # la réponse au PDF a-t-elle été rédigée par le modèle (sinon pas de mention « d'après le PDF »)
         self._pdf = None                           # PDF joint (texte de ses pages, en mémoire seulement) : les questions portent dessus tant qu'il est joint
         self.reminders = reminders.ReminderStore()  # rappels, minuteurs, réveils (reminders.json)
-        global _USAGE_NOTIFY
+        global _USAGE_NOTIFY, _TAVILY_NOTIFY
+        _TAVILY_NOTIFY = self._emit_tavily          # crédits Tavily lus ou consommés : l'encart est mis à jour
         _USAGE_NOTIFY = self._usage_notify          # chaque recherche Brave comptée met à jour le compteur de l'interface
         self._usage_soon = 0.0                     # heure à laquelle relire Brave après une recherche d'Athena (ses chiffres ont 5 à 10 min de retard)
         self._usage_error = ""                     # dernière erreur de lecture chez Brave déjà écrite dans le journal (pour ne pas la répéter)
@@ -2252,11 +2375,18 @@ class AssistantEngine:
         level = brave_level(info["used"])
         if level != getattr(self, "_brave_level", 0):             # franchissement d'un seuil : une ligne dans le journal
             self._brave_level = level
-            if level == 2: self._log(f"[Quota] Brave : {info['used']} / {BRAVE_QUOTA} requêtes → Brave BLOQUÉ (seuil {BRAVE_BLOCK}) : recherches faites avec « {searx_extra_params().get('engines', '')} » seulement.")
+            if level == 2: self._log(f"[Quota] Brave : {info['used']} / {BRAVE_QUOTA} requêtes → Brave BLOQUÉ (seuil {BRAVE_BLOCK}) : recherches faites avec {'« ' + searx_extra_params().get('engines', '') + ' » seulement' if search_mode() == 'searxng' else 'les autres fournisseurs'}.")
             elif level == 1: self._log(f"[Quota] Brave : {info['used']} / {BRAVE_QUOTA} requêtes → alerte (seuil {BRAVE_WARN}), blocage à {BRAVE_BLOCK}.")
             else: self._log(f"[Quota] Brave : {info['used']} / {BRAVE_QUOTA} requêtes → retour à la normale.")
         if 'on_usage' in self.callbacks:
             try: self.callbacks['on_usage'](info)
+            except Exception: pass
+
+    def _emit_tavily(self):
+        """Envoie à l'interface les crédits Tavily du cycle (encart en haut, orange à partir de `TAVILY_WARN`)."""
+        info = tavily_info()
+        if info and 'on_tavily' in self.callbacks:
+            try: self.callbacks['on_tavily'](info)
             except Exception: pass
 
     def _usage_notify(self):
@@ -2819,7 +2949,9 @@ class AssistantEngine:
         try:
             data = None
             period = query_time_range(query)                       # actualité / « cette semaine » : on demande les résultats récents
-            if mode != "searxng":                                  # sans SearXNG : Brave en direct, Tavily en secours (voir direct_search)
+            if mode == "mixte":                                    # Brave + Tavily + SearXNG à la fois : une source de chacun
+                data = mixed_data(query, [period, None] if period else [None], SOURCES_MAX)
+            elif mode != "searxng":                                # sans SearXNG : Brave en direct, Tavily en secours (voir direct_search)
                 for tr in ([period, None] if period else [None]):  # si la période ne donne rien, un 2e essai sans filtre
                     data = direct_data(query, tr, SOURCES_MAX)
                     if data["results"] or data.get("unresponsive_engines"): break
