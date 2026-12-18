@@ -180,7 +180,7 @@ class AthenaWindow(QMainWindow):
     def begin(self):
         """Démarre Athena toute seule (plus de bouton « Démarrer ») et les vérifications discrètes."""
         self.start_ia()
-        threading.Thread(target=engine.prepare_thunderbird_icon, daemon=True).start()
+        threading.Thread(target=engine.prepare_mail_icons, daemon=True).start()
         if veille.ACTIVE and veille.CHECK_AT_START:
             threading.Thread(target=self.veille_startup_check, daemon=True).start()
 
@@ -773,17 +773,23 @@ class AthenaWindow(QMainWindow):
         b.clicked.connect(handler)
         return row(b, None)
 
-    def thunderbird_button(self):
-        def open_mail():
-            def work():
-                try: engine.open_thunderbird()
-                except engine.MailError as ex: self.ui_queue.put(("hint", str(ex)))
-            threading.Thread(target=work, daemon=True).start()
-        if os.path.isfile(engine.THUNDERBIRD_ICON):
-            icon = QLabel(); icon.setFixedSize(22, 22); icon.setScaledContents(True); icon.setPixmap(QPixmap(engine.THUNDERBIRD_ICON))
-        else:
-            icon = Icon("mail_outline", 20, ACCENT)
-        return self.action_button(icon, "Ouvrir Thunderbird", "Ouvrir Thunderbird sur ta boîte de réception", open_mail)
+    def mail_buttons(self):
+        """Un bouton par cible du réglage « messagerie » (logiciel, ou adresse web de chaque boîte). Aucun s'il n'y a rien à ouvrir."""
+        buttons = []
+        for target in engine.mail_targets():
+            def open_mail(t=target):
+                def work():
+                    try: engine.open_mail_target(t)
+                    except engine.MailError as ex: self.ui_queue.put(("hint", str(ex)))
+                threading.Thread(target=work, daemon=True).start()
+            icon_file = engine.mail_icon_path(target["exe"]) if target["kind"] == "app" else ""
+            if icon_file and os.path.isfile(icon_file):
+                icon = QLabel(); icon.setFixedSize(22, 22); icon.setScaledContents(True); icon.setPixmap(QPixmap(icon_file))
+            else:
+                icon = Icon("open_in_new" if target["kind"] == "web" else "mail_outline", 20, ACCENT)
+            tip = (f"Ouvrir {target['name']} dans ton navigateur" if target["kind"] == "web" else f"Ouvrir {target['name']} sur ta boîte de réception")
+            buttons.append(self.action_button(icon, f"Ouvrir {target['name']}", tip, open_mail))
+        return buttons
 
     def agenda_connect_button(self):
         def run_bat():
@@ -927,7 +933,8 @@ class AthenaWindow(QMainWindow):
         l.addWidget(row(copy, None))
         if note in NOTE_TEXTS:
             l.insertWidget(2, row(Icon("info_outline", 15, TEXT_2), Text(NOTE_TEXTS[note], 12, TEXT_2, wrap=True), spacing=6))
-        if "thunderbird" in (actions or []): l.addWidget(self.thunderbird_button())
+        if {"mail", "thunderbird"} & set(actions or []):          # « thunderbird » : ancien nom, dans les discussions déjà enregistrées
+            for b in self.mail_buttons(): l.addWidget(b)
         if "agenda_connect" in (actions or []): l.addWidget(self.agenda_connect_button())
         if sources: l.addWidget(self.sources_block(sources))
         return w
@@ -1158,7 +1165,7 @@ class AthenaWindow(QMainWindow):
         elif msg_type == "quit":
             self.shutdown()
         elif msg_type == "action":
-            if data in ("thunderbird", "agenda_connect"): self.pending_actions.append(data)
+            if data in ("mail", "agenda_connect"): self.pending_actions.append(data)
         elif msg_type == "agenda":
             self.pending_agenda = data if self.agenda_ok(data) else None
         elif msg_type == "veille":

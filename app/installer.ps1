@@ -556,13 +556,13 @@ foreach ($Nom in $Attendus.Keys) {
 $ConfigPython = Join-Path $Venv 'Scripts\python.exe'
 $ConfigFaite  = $false
 if ($SansQuestions) {
-    Write-Etape 'Recherche web et audio : sauté (-SansQuestions)'
+    Write-Etape 'Configuration (recherche web, audio, messagerie) : sauté (-SansQuestions)'
 } elseif (-not (Test-Path $ConfigPython)) {
-    Write-Etape 'Recherche web et audio : sauté (Python n''est pas installé)'
+    Write-Etape 'Configuration (recherche web, audio, messagerie) : sauté (Python n''est pas installé)'
 } elseif ([Console]::IsInputRedirected) {
-    Write-Etape 'Recherche web et audio : sauté (pas de clavier)'
+    Write-Etape 'Configuration (recherche web, audio, messagerie) : sauté (pas de clavier)'
 } else {
-    Write-Etape 'Recherche web et audio : quelques questions'
+    Write-Etape 'Configuration (recherche web, audio, messagerie) : quelques questions'
     & $ConfigPython (Join-Path $App 'configurer.py') '--installation'
     if ($LASTEXITCODE -eq 0) { $ConfigFaite = $true }
     else { Write-Info 'Réglages incomplets : tu pourras reprendre avec Configurer.bat.' }   # pas une erreur d'installation
@@ -573,7 +573,7 @@ if ($Erreurs.Count -eq 0 -and $Manquants -eq 0) {
     Write-Host 'Installation terminée.' -ForegroundColor Green
     Write-Host ''
     Write-Host 'Il reste à :'
-    if (-not $ConfigFaite) { Write-Host '  - régler la recherche web et l''audio : double-clic sur Configurer.bat ;' }
+    if (-not $ConfigFaite) { Write-Host '  - régler la recherche web, l''audio et la messagerie : double-clic sur Configurer.bat ;' }
     Write-Host '  - ouvrir app\config.toml : ta ville et ton prénom ;'
     Write-Host '  - si tu veux les mails ou l''agenda : voir la section « Secrets » du README ;'
     Write-Host '  - lancer Athena : le raccourci « Athena » du Bureau ou du menu Démarrer, ou Athena.bat.'

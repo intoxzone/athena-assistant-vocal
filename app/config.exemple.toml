@@ -205,10 +205,18 @@ max_par_boite = 10    # nombre maximal de mails lus par boîte (les plus récent
 lot           = 5     # mails résumés à la fois (contexte limité du modèle)
 extrait_max   = 500   # caractères gardés au début de chaque mail
 delai         = 15    # secondes max pour joindre un serveur
-# Bouton « Ouvrir Thunderbird » sous un résumé de mails non lus. "" = Athena cherche thunderbird.exe toute seule
-# (C:\Program Files\Mozilla Thunderbird\...). Indique le chemin (entre apostrophes) s'il est ailleurs.
+# Bouton sous un résumé de mails non lus, pour ouvrir ta messagerie (Configurer.bat le règle aussi) :
+#   "auto"        = le premier logiciel trouvé (Thunderbird, Outlook, eM Client, Mailbird), sinon l'adresse web de tes boîtes
+#   "thunderbird", "outlook", "emclient", "mailbird" = ce logiciel
+#   "web"         = ta messagerie dans le navigateur (un bouton par boîte, voir « webmail » plus bas)
+#   "aucun"       = pas de bouton
+#   ou le chemin d'un autre logiciel, entre apostrophes : 'C:\Program Files\MonLogiciel\mail.exe'
+messagerie = "auto"
+# Chemin de thunderbird.exe s'il n'est pas trouvé tout seul ("" = recherche automatique).
 thunderbird_exe = ""
 
+# Une boîte = un bloc [mails.comptes.N]. « webmail » (facultatif) = adresse de cette boîte dans le navigateur, pour le bouton
+# « Ouvrir » (devinée toute seule pour Gmail, Outlook.com, Yahoo, iCloud et Proton : ne l'écris que pour les autres).
 # Une boîte = un bloc [mails.comptes.N]. JAMAIS de mot de passe ici : mot_de_passe_env est le NOM de la variable d'environnement
 # qui le contient (à définir une fois dans PowerShell : setx ATHENA_MAIL_1_PASSWORD "le-mot-de-passe", puis rouvrir le terminal).
 # Enlève les # d'un bloc pour l'activer.
@@ -230,6 +238,7 @@ thunderbird_exe = ""
 # securite         = "ssl"
 # utilisateur      = "toi@exemple.fr"
 # mot_de_passe_env = "ATHENA_MAIL_2_PASSWORD"
+# webmail          = "https://webmail.exemple.fr/"
 #
 # Proton : installe et connecte le logiciel « Proton Mail Bridge » sur ce PC ; le mot de passe est celui que le Bridge génère
 # (pas celui de ton compte Proton).

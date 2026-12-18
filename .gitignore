@@ -15,8 +15,9 @@ config.toml.*
 prefs.json
 prefs.json.tmp
 
-# Icône de ton Thunderbird, extraite à l'exécution (pour le bouton « Ouvrir Thunderbird »)
+# Icône de ton logiciel de messagerie, extraite à l'exécution (pour le bouton « Ouvrir … »)
 thunderbird_icon.png
+mail_icon_*.png
 
 # Journal du lanceur sans console et raccourci (chemins locaux)
 athena.log

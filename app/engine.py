@@ -143,7 +143,8 @@ JOB_MAX = 5                       # ... nombre d'offres affichées
 JOB_TIMEOUT = 15.0                # ... secondes max pour joindre France Travail
 JOB_SITES = ["francetravail.fr", "indeed.fr", "indeed.com","hellowork.com", "jobijoba.com", "meteojob.com", "apec.fr", "welcometothejungle.com",
              "jooble.org", "optioncarriere.com", "cadremploi.fr", "monster.fr", "emploi-territorial.fr"]   # plan B : sites d'emploi mis en premier
-THUNDERBIRD_EXE = ""              # bouton « Ouvrir Thunderbird » : chemin de thunderbird.exe ("" = recherche automatique)
+MAIL_APP = "auto"                 # bouton sous un résumé de mails : auto, thunderbird, outlook, emclient, mailbird, web, aucun, ou chemin d'un .exe
+THUNDERBIRD_EXE = ""              # chemin de thunderbird.exe ("" = recherche automatique)
 # --- Routine du matin ([routine] dans config.toml) ---
 ROUTINE_PHRASES = ["routine du matin", "routine matinale", "lance la routine"]      # phrases qui la déclenchent (comparées sans accent)
 ROUTINE_PARTS = ["meteo", "agenda", "mails", "emploi", "politique", "monde"]        # parties, dans l'ordre (retire-en pour les sauter)
@@ -820,6 +821,7 @@ _CONFIG_MAP = [
     ("mails",  "lot",               "MAIL_BATCH",         int,   (1, 10)),
     ("mails",  "extrait_max",       "MAIL_SNIPPET_CHARS", int,   (100, 2000)),
     ("mails",  "delai",             "MAIL_TIMEOUT",       float, (3, 120)),
+    ("mails",  "messagerie",        "MAIL_APP",           str,   None),
     ("mails",  "thunderbird_exe",   "THUNDERBIRD_EXE",    str,   None),
     ("routine", "phrases",          "ROUTINE_PHRASES",    list,  None),
     ("routine", "parties",          "ROUTINE_PARTS",      list,  None),
@@ -973,7 +975,7 @@ def _load_config():
     print(f"[Config] config.toml chargé ({changed} réglage(s) appliqué(s)).")
 
 
-_MAIL_FIELDS = {"nom": str, "serveur": str, "port": int, "securite": str, "utilisateur": str, "mot_de_passe_env": str}
+_MAIL_FIELDS = {"nom": str, "serveur": str, "port": int, "securite": str, "utilisateur": str, "mot_de_passe_env": str, "webmail": str}
 _load_config()
 
 # Mise en forme après lecture : les listes de mots sont comparées sans accent ni majuscule, on le fait ici
@@ -1776,29 +1778,121 @@ class MailError(Exception):
     """Boîte mail illisible : le message est affiché tel quel à l'utilisateur (jamais de mot de passe dedans)."""
 
 
-# --- Bouton « Ouvrir Thunderbird » (affiché sous un résumé de mails non lus ; jamais prononcé) ---
-THUNDERBIRD_ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "thunderbird_icon.png")   # extraite de ton Thunderbird (ignorée par Git)
+# --- Bouton « Ouvrir ma messagerie » (affiché sous un résumé de mails non lus ; jamais prononcé) ---
+# Réglage [mails] messagerie : "auto" (le premier logiciel connu trouvé, sinon les adresses web des boîtes), un logiciel connu, "web", "aucun",
+# ou le chemin d'un .exe. Les emplacements habituels d'eM Client et de Mailbird sont supposés : Windows les donne normalement (« App Paths »).
+MAIL_APPS = {
+    "thunderbird": {"nom": "Thunderbird", "exe": "thunderbird.exe", "args": ["-mail"],
+                    "dossiers": [("ProgramFiles", "Mozilla Thunderbird"), ("ProgramFiles(x86)", "Mozilla Thunderbird"),
+                                 ("LOCALAPPDATA", r"Programs\Thunderbird"), ("LOCALAPPDATA", "Mozilla Thunderbird")]},
+    "outlook":     {"nom": "Outlook", "exe": "outlook.exe", "args": [],
+                    "dossiers": [(v, sub) for v in ("ProgramFiles", "ProgramFiles(x86)")
+                                 for sub in (r"Microsoft Office\root\Office16", r"Microsoft Office\Office16", r"Microsoft Office\root\Office15")]},
+    "emclient":    {"nom": "eM Client", "exe": "MailClient.exe", "args": [],
+                    "dossiers": [("ProgramFiles(x86)", "eM Client"), ("ProgramFiles", "eM Client")]},
+    "mailbird":    {"nom": "Mailbird", "exe": "Mailbird.exe", "args": [],
+                    "dossiers": [("ProgramFiles(x86)", "Mailbird"), ("ProgramFiles", "Mailbird"), ("LOCALAPPDATA", r"Programs\Mailbird")]},
+}
+# Adresse web devinée d'après le serveur IMAP d'une boîte (sinon : réglage « webmail » de la boîte).
+WEBMAIL_GUESS = {"imap.gmail.com": "https://mail.google.com/", "imap.googlemail.com": "https://mail.google.com/",
+                 "imap-mail.outlook.com": "https://outlook.live.com/mail/", "outlook.office365.com": "https://outlook.office.com/mail/",
+                 "imap.mail.yahoo.com": "https://mail.yahoo.com/", "imap.mail.me.com": "https://www.icloud.com/mail/"}
+MAIL_ICON_DIR = os.path.dirname(os.path.abspath(__file__))     # icônes extraites des logiciels (mail_icon_*.png, ignorées par Git)
 
 
-def find_thunderbird():
-    """Chemin de thunderbird.exe : celui de config.toml (mails.thunderbird_exe), sinon les emplacements habituels. None si introuvable."""
-    candidates = [THUNDERBIRD_EXE] if THUNDERBIRD_EXE else []
-    for var, sub in (("ProgramFiles", "Mozilla Thunderbird"), ("ProgramFiles(x86)", "Mozilla Thunderbird"),
-                     ("LOCALAPPDATA", os.path.join("Programs", "Thunderbird")), ("LOCALAPPDATA", "Mozilla Thunderbird")):
-        if os.environ.get(var): candidates.append(os.path.join(os.environ[var], sub, "thunderbird.exe"))
+def _app_path_from_registry(exe_name):
+    """Chemin qu'un programme a déclaré à Windows (« App Paths »), ou None."""
+    try: import winreg
+    except ImportError: return None
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}") as k:
+                value = winreg.QueryValue(k, None)
+        except OSError:
+            continue
+        value = os.path.expandvars(str(value or "").strip().strip('"'))
+        if value and os.path.isfile(value): return value
+    return None
+
+
+def find_mail_app(key):
+    """Chemin du logiciel connu `key` (voir MAIL_APPS), ou None s'il n'est pas installé."""
+    app = MAIL_APPS.get(key)
+    if not app: return None
+    candidates = [THUNDERBIRD_EXE] if key == "thunderbird" and THUNDERBIRD_EXE else []
+    candidates.append(_app_path_from_registry(app["exe"]))
+    candidates += [os.path.join(os.environ[v], sub, app["exe"]) for v, sub in app["dossiers"] if os.environ.get(v)]
     return next((c for c in candidates if c and os.path.isfile(c)), None)
 
 
-def open_thunderbird():
-    """Ouvre Thunderbird sur sa boîte de réception (s'il tourne déjà, sa fenêtre passe devant). Lève MailError s'il est introuvable."""
-    exe = find_thunderbird()
-    if not exe:
-        raise MailError("Thunderbird est introuvable : indique son chemin dans config.toml (mails > thunderbird_exe)")
+def find_thunderbird():
+    return find_mail_app("thunderbird")
+
+
+def installed_mail_apps():
+    """Logiciels de messagerie connus présents sur ce PC : [(clé, nom, chemin)]."""
+    return [(k, a["nom"], p) for k, a in MAIL_APPS.items() if (p := find_mail_app(k))]
+
+
+def webmail_of(acc):
+    """Adresse web de la boîte : son réglage « webmail », sinon devinée d'après le serveur. Seulement http(s) ; None si inconnue."""
+    url = str(acc.get("webmail") or "").strip()
+    if not url:
+        host = str(acc.get("serveur") or "").strip().lower()
+        if host in ("127.0.0.1", "localhost", "::1") and acc.get("port") == 1143: url = "https://mail.proton.me/"    # Proton Mail Bridge
+        else: url = WEBMAIL_GUESS.get(host, "")
+    return url if re.match(r"https?://[^\s/]+", url, re.I) and len(url) <= 300 else None
+
+
+def _app_target(exe, name=None, args=()):
+    known = next((a for a in MAIL_APPS.values() if a["exe"].lower() == os.path.basename(exe).lower()), None)
+    return {"kind": "app", "name": name or (known["nom"] if known else os.path.splitext(os.path.basename(exe))[0]),
+            "exe": exe, "args": list(args or (known["args"] if known else []))}
+
+
+def mail_targets():
+    """Ce que le bouton ouvre, d'après [mails] messagerie : une liste de {"kind": "app", "name", "exe", "args"} ou {"kind": "web", "name", "url"}
+    (un par boîte qui a une adresse web). Liste vide = pas de bouton."""
+    choice = str(MAIL_APP or "auto").strip().strip('"')
+    key = choice.lower()
+    webs, seen = [], set()
+    for _, acc in sorted(MAIL_ACCOUNTS.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        url = webmail_of(acc)
+        if url and url not in seen:
+            seen.add(url); webs.append({"kind": "web", "name": acc["nom"], "url": url})
+    if key in ("aucun", "non", "none", ""): return []
+    if key == "web": return webs
+    if key in MAIL_APPS:
+        exe = find_mail_app(key)
+        return [_app_target(exe, MAIL_APPS[key]["nom"], MAIL_APPS[key]["args"])] if exe else []
+    if key == "auto":
+        found = installed_mail_apps()
+        return [_app_target(found[0][2], found[0][1], MAIL_APPS[found[0][0]]["args"])] if found else webs
+    path = os.path.expandvars(choice)
+    return [_app_target(path)] if path.lower().endswith(".exe") and os.path.isfile(path) else []
+
+
+def open_mail_target(target):
+    """Ouvre un logiciel de messagerie ou une adresse web (dans le navigateur par défaut). Lève MailError en cas d'échec."""
+    if target.get("kind") == "web":
+        url = target.get("url") or ""
+        if not re.match(r"https?://", url, re.I): raise MailError("adresse web invalide")
+        try: os.startfile(url)
+        except OSError as e: raise MailError(f"le navigateur n'a pas pu s'ouvrir ({e})")
+        return url
+    exe = target.get("exe") or ""
+    if not os.path.isfile(exe): raise MailError(f"{target.get('name') or 'la messagerie'} est introuvable : vérifie « messagerie » dans config.toml")
     try:
-        subprocess.Popen([exe, "-mail"], close_fds=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        subprocess.Popen([exe, *target.get("args", [])], close_fds=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     except OSError as e:
-        raise MailError(f"Thunderbird n'a pas pu s'ouvrir ({e})")
+        raise MailError(f"{target.get('name')} n'a pas pu s'ouvrir ({e})")
     return exe
+
+
+def mail_icon_path(exe):
+    """Où est rangée l'icône de ce logiciel (une par chemin d'exe)."""
+    import hashlib
+    return os.path.join(MAIL_ICON_DIR, f"mail_icon_{hashlib.sha1(os.path.normcase(exe).encode('utf-8')).hexdigest()[:10]}.png")
 
 
 AGENDA_RENEW_TEXT = ("Ton accès à l'agenda est à renouveler.\n\nClique sur le bouton ci-dessous : une fenêtre s'ouvre, tu te reconnectes à Google "
@@ -1818,20 +1912,25 @@ def launch_agenda_connect():
     return bat
 
 
-def prepare_thunderbird_icon():
-    """Extrait l'icône de TON Thunderbird (celle de thunderbird.exe) en PNG, une seule fois, pour le bouton. Retourne le chemin ou None.
+def prepare_mail_icons():
+    """Extrait l'icône du logiciel de messagerie choisi (celle de son .exe) en PNG, une fois, pour le bouton. Retourne les chemins créés.
     Sans effet sur ton système : l'icône reste dans le dossier d'Athena, utilisée seulement pour l'affichage."""
-    exe = find_thunderbird()
-    if not exe: return None
-    try:
-        if os.path.isfile(THUNDERBIRD_ICON) and os.path.getmtime(THUNDERBIRD_ICON) >= os.path.getmtime(exe): return THUNDERBIRD_ICON
-        script = ("Add-Type -AssemblyName System.Drawing; "
-                  f"[System.Drawing.Icon]::ExtractAssociatedIcon('{exe}').ToBitmap().Save('{THUNDERBIRD_ICON}', [System.Drawing.Imaging.ImageFormat]::Png)")
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
-                       capture_output=True, timeout=30, creationflags=_NO_WINDOW, check=True)
-        return THUNDERBIRD_ICON if os.path.isfile(THUNDERBIRD_ICON) else None
-    except (OSError, subprocess.SubprocessError):
-        return None
+    done = []
+    for target in mail_targets():
+        exe = target.get("exe")
+        if target.get("kind") != "app" or not exe: continue
+        icon = mail_icon_path(exe)
+        try:
+            if not (os.path.isfile(icon) and os.path.getmtime(icon) >= os.path.getmtime(exe)):
+                q = lambda p: p.replace("'", "''")                          # apostrophe dans un chemin : doublée pour PowerShell
+                script = ("Add-Type -AssemblyName System.Drawing; "
+                          f"[System.Drawing.Icon]::ExtractAssociatedIcon('{q(exe)}').ToBitmap().Save('{q(icon)}', [System.Drawing.Imaging.ImageFormat]::Png)")
+                subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+                               capture_output=True, timeout=30, creationflags=_NO_WINDOW, check=True)
+            if os.path.isfile(icon): done.append(icon)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return done
 
 
 _IMAP_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")   # IMAP veut des mois en anglais
@@ -2416,7 +2515,7 @@ class AssistantEngine:
             except Exception: pass
 
     def _emit_action(self, name):
-        """Propose un bouton d'action sous la prochaine réponse (ex. « thunderbird »). Jamais prononcé."""
+        """Propose un bouton d'action sous la prochaine réponse (ex. « mail »). Jamais prononcé."""
         if 'on_action' in self.callbacks:
             try: self.callbacks['on_action'](name)
             except Exception: pass
@@ -3223,7 +3322,7 @@ class AssistantEngine:
                     self._mail_unread, self._mail_data = 0, None
                     full = self._mail_summary(messages)       # lecture seule ; le résumé n'est jamais lu à voix haute
                     self._emit_private()                      # l'interface ne l'enregistrera pas dans l'historique des discussions
-                    if self._mail_unread: self._emit_action("thunderbird")    # bouton « Ouvrir Thunderbird » sous la réponse (rien n'est dit)
+                    if self._mail_unread and mail_targets(): self._emit_action("mail")    # bouton « Ouvrir ma messagerie » sous la réponse (rien n'est dit)
                     if self._mail_data and self._mail_data["boxes"]: self._emit_mails(self._mail_data)    # capsules : liste des mails par boîte
                     tool_calls = []
                 elif sources_n:
@@ -3517,7 +3616,7 @@ class AssistantEngine:
             body = f"Aucun mail non lu dans les {window}."
         body += "".join(f"\n⚠ Boîte illisible — {e}" for e in errors)
         return {"title": "Mes mails", "body": body, "spoken": spoken_mail_count(total, total, bool(errors), summary=False),
-                "action": "thunderbird" if total else None, "mails": mail_data(boxes, (), listing=False)}
+                "action": "mail" if total and mail_targets() else None, "mails": mail_data(boxes, (), listing=False)}
 
     def _listen_gap(self, seconds=None):
         """Oral : attend la fin de ce qu'Athena est en train de dire, puis `seconds` de silence pendant lesquelles le détecteur « stop » entend
@@ -3602,7 +3701,7 @@ class AssistantEngine:
         boxes, errors = self._collect_mails()
         items = [(name, m) for name, mails in boxes for m in mails]
         self._mail_data = mail_data(boxes, (), listing=True)
-        self._mail_unread = len(items)                # sert à proposer le bouton « Ouvrir Thunderbird » (seulement s'il y a des mails)
+        self._mail_unread = len(items)                # sert à proposer le bouton « Ouvrir ma messagerie » (seulement s'il y a des mails)
         total = sum(getattr(mails, "total", len(mails)) for _, mails in boxes)
         if self.mode == "oral": self._say(spoken_mail_count(total, len(items), bool(errors)))   # le nombre de nouveaux mails, dit à voix haute
         if not items:

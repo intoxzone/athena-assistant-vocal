@@ -1,8 +1,8 @@
-"""Assistant de configuration d'Athena : recherche web (SearXNG, Brave, Tavily) et audio (micro, sortie).
+"""Assistant de configuration d'Athena : recherche web (SearXNG, Brave, Tavily), audio (micro, sortie) et messagerie (bouton « Ouvrir »).
 
 Lancé à la fin de l'installation (installer.ps1), ou plus tard par Configurer.bat. Il pose des questions dans la console, puis écrit :
-  - config.toml, section [recherche] : l'adresse et l'utilisateur de SearXNG, et le fournisseur. Les commentaires et les autres réglages sont
-    conservés, et l'ancienne version est gardée dans config.toml.bak ;
+  - config.toml, section [recherche] : l'adresse et l'utilisateur de SearXNG, et le fournisseur ; section [mails] : la messagerie, et l'adresse
+    web de chaque boîte. Les commentaires et les autres réglages sont conservés, et la version d'avant est gardée dans config.toml.bak ;
   - prefs.json : le micro et la sortie audio (le même fichier que la fenêtre « Audio » d'Athena) ;
   - les variables d'environnement de l'utilisateur Windows : mot de passe et clés. JAMAIS dans un fichier, jamais affichés.
 Entrée garde toujours la valeur actuelle : on peut relancer l'assistant sans rien perdre."""
@@ -146,7 +146,10 @@ def modifier_toml(texte, section, valeurs):
             lignes.insert(debut + 1, f"{cle} = {toml_texte(valeur)}")
             fin += 1
     nouveau = "\n".join(lignes)
-    attendu = {**avant, section: {**avant.get(section, {}), **valeurs}}
+    attendu = tomllib.loads(texte)                                # copie ; une section « a.b.c » est rangée dans attendu["a"]["b"]["c"]
+    place = attendu
+    for nom in section.split("."): place = place.setdefault(nom, {})
+    place.update(valeurs)
     if tomllib.loads(nouveau) != attendu: raise ValueError("modification de config.toml incertaine")
     return nouveau
 
@@ -155,14 +158,20 @@ def lire_config():
     with open(CONFIG, encoding="utf-8-sig", newline="") as f: return f.read()
 
 
-def ecrire_config(valeurs):
-    """Écrit ces réglages dans [recherche]. Sans BOM (Python refuserait de lire le fichier), fins de ligne d'origine gardées."""
+_sauvegarde_faite = False
+
+
+def ecrire_config(valeurs, section="recherche"):
+    """Écrit ces réglages dans une section. Sans BOM (Python refuserait de lire le fichier), fins de ligne d'origine gardées.
+    config.toml.bak garde la version d'AVANT l'assistant (une seule copie par lancement)."""
+    global _sauvegarde_faite
     brut = lire_config()
     crlf = "\r\n" in brut
     texte = brut.replace("\r\n", "\n")
-    nouveau = modifier_toml(texte, "recherche", valeurs)
+    nouveau = modifier_toml(texte, section, valeurs)
     if nouveau == texte: return False
-    shutil.copyfile(CONFIG, CONFIG + ".bak")
+    if not _sauvegarde_faite:
+        shutil.copyfile(CONFIG, CONFIG + ".bak"); _sauvegarde_faite = True
     with open(CONFIG + ".tmp", "w", encoding="utf-8", newline="") as f: f.write(nouveau.replace("\n", "\r\n") if crlf else nouveau)
     os.replace(CONFIG + ".tmp", CONFIG)
     return True
@@ -292,7 +301,7 @@ def configurer_cle(nom, variable, lien, essai, note):
 
 
 def configurer_recherche():
-    titre("1/2", "Recherche web")
+    titre("1/3", "Recherche web")
     actuel = tomllib.loads(lire_config()).get("recherche", {})
     valeurs = configurer_searxng(actuel)
     searx = bool(valeurs["url"])
@@ -355,7 +364,7 @@ def mesurer_micro(nom, secondes=4):
 
 
 def configurer_audio():
-    titre("2/2", "Micro et sortie audio")
+    titre("2/3", "Micro et sortie audio")
     appareils = engine.list_audio_devices()
     prefs = engine.load_prefs()
     actuel = prefs.get("audio") if isinstance(prefs.get("audio"), dict) else {}
@@ -389,6 +398,82 @@ def configurer_audio():
     return "non enregistré", "non enregistrée"
 
 
+# ------------------------------------------------------------------ messagerie
+def adresse_web(saisie):
+    """Adresse de webmail complète (https:// ajouté au besoin), ou "" si elle n'est pas valide."""
+    s = saisie.strip()
+    if "://" not in s: s = "https://" + s
+    u = urlparse(s)
+    ok_ = u.scheme in ("http", "https") and u.hostname and "." in u.hostname and " " not in s and not (u.username or u.password) and len(s) <= 300
+    return s if ok_ else ""
+
+
+def nom_messagerie(choix):
+    """Ce que le bouton ouvrira avec ce réglage, en clair."""
+    ancien = engine.MAIL_APP
+    engine.MAIL_APP = choix
+    try: cibles = engine.mail_targets()
+    finally: engine.MAIL_APP = ancien
+    if not cibles: return "aucun bouton"
+    if cibles[0]["kind"] == "web": return "navigateur (" + ", ".join(c["name"] for c in cibles) + ")"
+    return cibles[0]["name"]
+
+
+def configurer_webmail():
+    """Adresse web de chaque boîte déclarée (devinée pour Gmail, Outlook.com, Yahoo, iCloud, Proton). Retourne le nombre de boîtes qui en ont une."""
+    boites = sorted(engine.MAIL_ACCOUNTS.items(), key=lambda kv: (len(kv[0]), kv[0]))
+    if not boites:
+        info("Tu n'as pas encore de boîte mail dans config.toml : le bouton apparaîtra quand tu en auras ajouté une")
+        info("(voir [mails.comptes.1] dans config.toml). Gmail, Outlook.com, Yahoo, iCloud et Proton sont reconnus tout seuls.")
+        return 0
+    avec = 0
+    for cid, acc in boites:
+        actuelle = engine.webmail_of(acc) or ""
+        while True:
+            rep = demander(f"Adresse web de « {acc['nom']} »", actuelle, f"[{actuelle}]" if actuelle else "(Entrée = aucune)")
+            url = adresse_web(rep) if rep else ""
+            if not rep or url: break
+            info("Adresse non reconnue : par exemple https://webmail.exemple.fr")
+        if url and url != str(acc.get("webmail") or "") and url != engine.webmail_of({**acc, "webmail": ""}):
+            ecrire_config({"webmail": url}, f"mails.comptes.{cid}")
+            acc["webmail"] = url                                     # pour le récapitulatif
+        avec += bool(url)
+    return avec
+
+
+def configurer_messagerie():
+    titre("3/3", "Messagerie")
+    info("Après un résumé de tes mails, Athena affiche un bouton pour ouvrir ta messagerie.")
+    actuel = str(tomllib.loads(lire_config()).get("mails", {}).get("messagerie") or "auto").strip()
+    trouves = engine.installed_mail_apps()
+    choix = [("auto", f"Automatique : {nom_messagerie('auto')}")]
+    choix += [(cle, f"{nom}  {teinte('(trouvé sur ce PC)', GRIS)}") for cle, nom, _ in trouves]
+    choix += [("web", "Dans le navigateur (webmail)"), ("aucun", "Aucun bouton"), ("autre", "Un autre logiciel : je donne le chemin de son .exe")]
+    cles = [c for c, _ in choix]
+    courant = actuel.lower() if actuel.lower() in cles else ("autre" if actuel.lower().endswith(".exe") else "auto")
+    if not trouves: info("Aucun logiciel connu trouvé (Thunderbird, Outlook, eM Client, Mailbird).")
+    print()
+    for i, (cle, texte) in enumerate(choix):
+        choisi = cle == courant
+        print(f"    {teinte(str(i), ORANGE, GRAS)}  {teinte(texte, GRAS) if choisi else texte}" + (f"  {teinte('<- actuel', VERT)}" if choisi else ""))
+    print()
+    while True:
+        rep = demander("Numéro", aide="(Entrée = garder l'actuel)")
+        if not rep: cle = courant; break
+        if rep.isascii() and rep.isdigit() and int(rep) < len(choix): cle = cles[int(rep)]; break
+        info(f"Tape un numéro entre 0 et {len(choix) - 1}.")
+    valeur = actuel if (cle == "autre" and not rep) else cle
+    if cle == "autre" and rep:
+        while True:
+            chemin = demander("Chemin du .exe", aide="(clic droit sur le fichier > Copier en tant que chemin, puis colle ici ; Entrée = annuler)").strip('"')
+            if not chemin: valeur = actuel; break
+            if chemin.lower().endswith(".exe") and os.path.isfile(chemin): valeur = chemin; break
+            info("Fichier introuvable, ou ce n'est pas un .exe.")
+    if valeur.lower() != actuel.lower() or (cle == "autre" and valeur != actuel): ecrire_config({"messagerie": valeur}, "mails")
+    if valeur in ("web", "auto") and (valeur == "web" or not trouves): configurer_webmail()
+    return nom_messagerie(valeur)
+
+
 # ------------------------------------------------------------------ programme
 def deja_configure():
     prefs = engine.load_prefs().get("audio")
@@ -414,12 +499,13 @@ def main(args):
         print(f"Athena n'est pas complètement installée ({type(e).__name__}: {e}). Relance Installer.bat.")
         return 1
     engine = moteur
-    if "--installation" in args and deja_configure() and not oui_non("La recherche web et l'audio sont déjà réglés. Les revoir ?"): return 0
-    cadre([("ATHENA", (ORANGE, GRAS)), ("Configuration : recherche web, micro et sortie audio", ()), ("Entrée garde toujours la valeur actuelle", (GRIS,))])
+    if "--installation" in args and deja_configure() and not oui_non("La recherche web, l'audio et la messagerie sont déjà réglés. Les revoir ?"): return 0
+    cadre([("ATHENA", (ORANGE, GRAS)), ("Configuration : recherche web, audio et messagerie", ()), ("Entrée garde toujours la valeur actuelle", (GRIS,))])
     recherche = configurer_recherche()
     micro, sortie = configurer_audio()
+    messagerie = configurer_messagerie()
     cadre([("C'est réglé", (VERT, GRAS)), (f"Recherche web   {recherche}", ()), (f"Micro           {micro or 'aucun'}", ()),
-           (f"Sortie audio    {sortie or 'aucune'}", ())], VERT)
+           (f"Sortie audio    {sortie or 'aucune'}", ()), (f"Messagerie      {messagerie}", ())], VERT)
     print()
     info("Si Athena est ouverte, ferme-la et relance-la.")
     info("Pour changer d'avis plus tard : double-clic sur Configurer.bat.")

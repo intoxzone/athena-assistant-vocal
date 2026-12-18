@@ -35,7 +35,7 @@ Une interface sombre et sobre : le compteur de tokens et l'historique des discus
 - **Minuteurs, rappels et réveils** : « minuteur de 10 minutes », « rappelle-moi dans une heure d'appeler Paul », « rappelle-moi dans 2 jours de… », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 », « quels sont mes rappels ? », « annule le minuteur », « supprime le premier rappel ». Le menu « Rappels » permet aussi de les modifier ou de les supprimer. Tout est local ; quand un rappel sonne : carillon doux, message à l'écran, fenêtre passée devant et voix si le micro est allumé (Athena doit être ouverte).
 - **Météo à la demande** : « quel temps demain à Lyon ? », « va-t-il pleuvoir ce week-end ? », « faut-il un parapluie ce soir ? » (Open-Meteo). C'est le code qui écrit la réponse, sans modèle donc sans invention.
 - **Calculs, conversions et devises exacts** : « combien font 17 % de 240 ? », « 5 miles en km », « 80 dollars en euros » (taux de la Banque centrale européenne), TVA et réductions. Fait par le code : un petit modèle calcule mal.
-- **Mails (lecture seule)** : « résume mes mails ». Le résumé n'est jamais lu à voix haute, seul le nombre de mails non lus l'est.
+- **Mails (lecture seule)** : « résume mes mails ». Le résumé n'est jamais lu à voix haute, seul le nombre de mails non lus l'est. Un bouton ouvre ensuite ta messagerie : Thunderbird, Outlook, eM Client, Mailbird, un autre logiciel ou ta boîte dans le navigateur (réglage `messagerie`, ou `Configurer.bat`).
 - **Agenda Google (lecture seule)** : « j'ai quoi de prévu demain ? ».
 - **Offres d'emploi** : « cherche des offres de cariste » (recherche web, ou API France Travail si tu y as accès).
 - **Routine du matin** : météo ([Open-Meteo](https://open-meteo.com)), agenda, mails, offres d'emploi et actualités, enchaînés en un seul message.
@@ -71,7 +71,7 @@ Deux façons de faire : **l'installateur** (recommandé, un double-clic) ou **l'
 ```
 Athena/               ← ce dépôt (nom libre)
 ├─ Installer.bat      ← installe tout
-├─ Configurer.bat     ← règle la recherche web et l'audio
+├─ Configurer.bat     ← règle la recherche web, l'audio et la messagerie
 ├─ Athena.bat         ← lance Athena
 ├─ Desinstaller.bat   ← désinstalle tout
 ├─ app/               ← le code et tes réglages (config.toml)
@@ -107,6 +107,7 @@ Compte 8 à 9 Go de téléchargement en tout si rien n'est déjà installé : de
 
 - **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise seulement Brave et Tavily, dont il demande les clés (Entrée pour passer).
 - **Audio** : quel micro et quelle sortie utiliser, avec un essai de chacun.
+- **Messagerie** : ce qu'ouvre le bouton affiché après un résumé de mails (un logiciel trouvé sur le PC, un autre logiciel, ta boîte dans le navigateur, ou rien).
 
 Le mot de passe et les clés sont masqués à la saisie et enregistrés dans les variables d'environnement Windows, jamais dans un fichier. **Pour changer d'avis plus tard : double-clic sur `Configurer.bat`.**
 
@@ -265,7 +266,7 @@ Cet onglet est public. Si tu joins un morceau de `athena.log` (à côté de `Ins
 | `logs.py` | horodatage de la console |
 | `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
 | `desinstaller.ps1` | désinstallateur |
-| `configurer.py` | questions de configuration : recherche web, micro et sortie audio |
+| `configurer.py` | questions de configuration : recherche web, micro, sortie audio et messagerie |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
 | `assets/` | icônes de la fenêtre et police d'icônes |
 
