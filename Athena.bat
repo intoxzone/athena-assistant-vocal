@@ -1,5 +1,5 @@
 @echo off
-rem Lance Athena sans console (les messages vont dans app\athena.log). Pour voir les messages en direct : app\Athena-console.bat.
+rem Lance Athena sans console (les messages vont dans athena.log, dans ce dossier). Pour voir les messages en direct : app\Athena-console.bat.
 cd /d "%~dp0"
 if not exist "%~dp0app\Athena.pyw" (
   echo Le dossier app est introuvable a cote de ce fichier.

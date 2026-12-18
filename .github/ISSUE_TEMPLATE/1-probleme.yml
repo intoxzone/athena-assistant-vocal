@@ -59,7 +59,7 @@ body:
     attributes:
       label: Messages d'erreur
       description: |
-        Le texte de la fenêtre d'installation, ou les dernières lignes du fichier `app/athena.log`.
+        Le texte de la fenêtre d'installation, ou les dernières lignes du fichier `athena.log` (dans le dossier d'Athena, à côté de `Installer.bat`).
 
         **Relis avant de coller :** `athena.log` contient les phrases que tu as dictées, des réponses d'Athena, tes recherches et les pages que tu lui as fait lire. Efface tout ce que tu ne veux pas rendre public.
       render: text

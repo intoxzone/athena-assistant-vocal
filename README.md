@@ -169,7 +169,7 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 
 ### Lancer
 
-- **Normalement** : le raccourci « Athena » du Bureau ou du menu Démarrer, ou un double-clic sur `Athena.bat`. Les messages vont dans `app/athena.log`.
+- **Normalement** : le raccourci « Athena » du Bureau ou du menu Démarrer, ou un double-clic sur `Athena.bat`. Les messages vont dans le fichier `athena.log`, à côté de `Installer.bat`.
 - **Avec la console** (pour voir les messages en direct) : double-clic sur `app/Athena-console.bat`.
 - **Raccourci perdu ?** Relance `Installer.bat` : il le recrée, sans retélécharger ce qui est déjà là. L'icône est dans `app/assets/athena-qt.ico`.
 
@@ -227,7 +227,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
 - **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seules les coordonnées de la météo sont envoyées), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
-- **Le journal `app/athena.log`** reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
+- **Le journal `athena.log`** (à côté de `Installer.bat`) reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
 - Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
 ## Limites connues
@@ -243,7 +243,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 
 Athena a besoin d'être essayée sur d'autres PC que le mien. Si tu la testes, ton retour m'intéresse, même en deux lignes et même si rien n'a marché : onglet **Issues** de GitHub, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur.
 
-Cet onglet est public. Si tu joins un morceau de `app/athena.log`, relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
+Cet onglet est public. Si tu joins un morceau de `athena.log` (à côté de `Installer.bat`), relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
 
 ## Structure du code
 

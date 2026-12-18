@@ -1,7 +1,7 @@
 """Lance Athena SANS fenêtre de console (interface PySide6, ui_qt.py).
 
 Utilisation : raccourci « Athena » (Athena.lnk, qui appelle pythonw.exe du venv avec ce fichier) ou double-clic sur ce fichier (il se relance avec le Python du venv).
-Les messages qui s'affichaient dans la console vont dans le fichier athena.log (à côté de ce fichier, ignoré par Git) :
+Les messages qui s'affichaient dans la console vont dans le fichier athena.log (dans le dossier principal d'Athena, à côté de Installer.bat, ignoré par Git) :
 ouvre-le si Athena ne démarre pas ou plante. Pour voir la console en direct, utilise Athena-console.bat.
 """
 import os
@@ -22,8 +22,13 @@ if (os.path.isfile(VENV_PYTHONW)
     sys.exit(0)
 
 # Sans console, print() et les erreurs n'iraient nulle part : on les écrit dans athena.log (1 Mo max, puis un seul ancien fichier gardé)
-LOG = os.path.join(HERE, "athena.log")
+# Le journal est rangé dans le dossier principal (à côté de app\, Installer.bat…) : plus facile à trouver pour l'envoyer.
+LOG = os.path.join(os.path.dirname(HERE), "athena.log")
 try:
+    for ancien in ("athena.log", "athena.log.old"):             # ancien emplacement (dans app\) : on le déplace une fois
+        avant, apres = os.path.join(HERE, ancien), os.path.join(os.path.dirname(HERE), ancien)
+        if os.path.exists(avant) and not os.path.exists(apres):
+            os.replace(avant, apres)
     if os.path.exists(LOG) and os.path.getsize(LOG) > 1_000_000:
         os.replace(LOG, LOG + ".old")
     sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
