@@ -1,5 +1,6 @@
 """Interface d'Athena en PySide6 (Qt) : même dessin, mêmes réglages et mêmes comportements que l'ancienne interface Flet (ui.py), avec en plus
 le glisser-déposer natif d'un document. Le moteur (engine.py) est inchangé : il parle à l'interface par les mêmes fonctions de rappel."""
+import copy
 import ctypes
 import datetime
 import os
@@ -19,6 +20,7 @@ import history
 import documents
 import reminders
 import veille
+import routines as routines_mod
 from qtkit import *          # palette, icônes, Box, Clickable, Text…  (voir qtkit.py)
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
@@ -181,8 +183,6 @@ class AthenaWindow(QMainWindow):
         """Démarre Athena toute seule (plus de bouton « Démarrer ») et les vérifications discrètes."""
         self.start_ia()
         threading.Thread(target=engine.prepare_mail_icons, daemon=True).start()
-        if veille.ACTIVE and veille.CHECK_AT_START:
-            threading.Thread(target=self.veille_startup_check, daemon=True).start()
 
     # ================================================================== taille de la fenêtre
     def place_on_screen(self, screen, center=True):
@@ -263,6 +263,19 @@ class AthenaWindow(QMainWindow):
         self.brave_box.setVisible(False); self.tavily_box.setVisible(False)
         bl.addSpacing(4); bl.addWidget(self.brave_box); bl.addWidget(self.tavily_box); bl.addStretch(1)
         hl.addWidget(brand, 1)
+        # pastille « Routines » (menu déroulant : lancer, modifier, créer)
+        self.rtm_items = []
+        self.rtm_pill = Clickable(bg=SURFACE, radius=18); self.rtm_pill.setFixedHeight(36)
+        self.rtm_pill.setToolTip("Tes routines : clique pour en lancer une, la modifier ou en créer une")
+        ml_ = hlay(self.rtm_pill, (12, 0, 12, 0), 8)
+        ml_.addWidget(Icon("event_repeat", 18, ACCENT)); ml_.addWidget(Text("Routines", 14, TEXT))
+        self.rtm_count = Box(bg=ACCENT, radius=9); self.rtm_count.setFixedHeight(18)
+        self.rtm_count_text = Text("0", 11, ON_ACCENT, 700, align=Qt.AlignCenter)
+        hlay(self.rtm_count, (6, 0, 6, 0)).addWidget(self.rtm_count_text)
+        self.rtm_count.setVisible(False); ml_.addWidget(self.rtm_count); ml_.addWidget(Icon("expand_more", 18, TEXT_2))
+        self.rtm_pill.clicked.connect(self.toggle_routines_menu)
+        self._fit_width(self.rtm_pill, 14)
+        hl.addWidget(self.rtm_pill)
         # pastille « Rappels » (menu déroulant : liste, modification, suppression)
         self.rem_items, self.rem_editing = [], None
         self.rem_pill = Clickable(bg=SURFACE, radius=18); self.rem_pill.setFixedHeight(36)
@@ -276,18 +289,6 @@ class AthenaWindow(QMainWindow):
         self.rem_pill.setVisible(bool(engine.REMINDERS_ACTIVE)); self.rem_pill.clicked.connect(self.toggle_reminders)
         self._fit_width(self.rem_pill, 14)          # ne jamais rogner « Rappels » (c'est la pastille d'état qui cède)
         hl.addWidget(self.rem_pill)
-        # pastille « News IA »
-        self.veille_pill = Clickable(bg=SURFACE, radius=18); self.veille_pill.setFixedHeight(36)
-        self.veille_pill.setToolTip("News IA : clique pour afficher les nouveaux modèles")
-        vl = hlay(self.veille_pill, (12, 0, 12, 0), 8)
-        vl.addWidget(Icon("newspaper", 18, ACCENT)); vl.addWidget(Text("News IA", 14, TEXT))
-        self.veille_spin = Spinner(14, 2, ACCENT); self.veille_spin.setVisible(False); vl.addWidget(self.veille_spin)
-        self.veille_count = Box(bg=ACCENT, radius=9); self.veille_count.setFixedHeight(18)
-        self.veille_count_text = Text("0", 11, ON_ACCENT, 700, align=Qt.AlignCenter)
-        hlay(self.veille_count, (6, 0, 6, 0)).addWidget(self.veille_count_text)
-        self.veille_count.setVisible(False); vl.addWidget(self.veille_count)
-        self.veille_pill.setVisible(bool(veille.ACTIVE)); self.veille_pill.clicked.connect(self.veille_click)
-        hl.addWidget(self.veille_pill)
         # pastille d'état
         self.status_pill = Box(bg=SURFACE, radius=18); self.status_pill.setFixedHeight(36)
         sp = hlay(self.status_pill, (14, 0, 14, 0), 8)
@@ -360,7 +361,9 @@ class AthenaWindow(QMainWindow):
         self.scrim = ClickOverlay(root); self.scrim.clicked.connect(self.close_settings)
         self._build_settings(root)
         self._build_audio_modal(root)
+        self._build_routines_modal(root)
         self._build_reminders(root)
+        self._build_routines_menu(root)
         QShortcut(QKeySequence.Paste, self, activated=self.paste_files)
 
     def _scroll_area(self):
@@ -411,6 +414,13 @@ class AthenaWindow(QMainWindow):
         self.audio_edit_btn.clicked.connect(lambda: self.open_audio_dialog(self.apply_audio_change))
         pl.addWidget(row(self.audio_edit_btn, None))
         self.audio_note = Text("", 13, TEXT_2, wrap=True); pl.addWidget(self.audio_note)
+        pl.addWidget(Text("ROUTINES", 13, TEXT_2, 600))
+        self.rt_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.rt_summary)
+        rt_btn = Clickable(border="#5A5F67", radius=22); rt_btn.setFixedHeight(44)
+        hlay(rt_btn, (20, 0, 20, 0)).addWidget(Text("Mes routines", 15, TEXT, 600))
+        rt_btn.clicked.connect(self.open_routines)
+        pl.addWidget(row(rt_btn, None))
+        self.refresh_routines_summary()
         pl.addWidget(Text("AFFICHAGE", 13, TEXT_2, 600))
         self.tokens_switch, self.brave_switch = Switch(self.show_tokens), Switch(self.show_brave)
         self.tokens_switch.toggled.connect(self.toggle_tokens); self.brave_switch.toggled.connect(self.toggle_brave)
@@ -436,6 +446,12 @@ class AthenaWindow(QMainWindow):
         pl.addWidget(self.rem_scroll, 1)
         self.rem_note = Text("Tu peux aussi le dire à Athena : « supprime le premier rappel », « rappelle-moi dans 2 jours de… ».", 12, TEXT_2, wrap=True)
         pl.addWidget(self.rem_note)
+
+    @staticmethod
+    def _combo_css(pad="10px 12px"):
+        return (f"QComboBox {{ background: {SURFACE}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px; padding: {pad}; font-size: 14px; }}"
+                f"QComboBox::drop-down {{ border: none; width: 28px; }}"
+                f"QComboBox QAbstractItemView {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; selection-background-color: {ACCENT}; selection-color: {ON_ACCENT}; outline: none; }}")
 
     def _input_css(self):
         return (f"QLineEdit {{ background: {SURFACE}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px; padding: 7px 10px; font-size: 14px; "
@@ -563,6 +579,7 @@ class AthenaWindow(QMainWindow):
 
     def open_reminders(self):
         self.rem_editing = None
+        if hasattr(self, "rtm_panel"): self.close_routines_menu()
         self.rem_overlay.setGeometry(self.root.rect()); self.rem_overlay.show(); self.rem_overlay.raise_()
         self.build_reminders_list()
         self.rem_panel.show(); self.rem_panel.raise_(); self.position_reminders()
@@ -577,9 +594,7 @@ class AthenaWindow(QMainWindow):
         bl = vlay(self.audio_box, (24, 24, 24, 24), 18)
         bl.addWidget(Text("Audio", 20, TEXT, 600))
         bl.addWidget(Text("Choisis le micro et la sortie audio pour parler avec Athena. Tu pourras les changer dans les réglages (⚙).", 14, TEXT_2, wrap=True))
-        combo_css = (f"QComboBox {{ background: {SURFACE}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px; padding: 10px 12px; font-size: 14px; }}"
-                     f"QComboBox::drop-down {{ border: none; width: 28px; }}"
-                     f"QComboBox QAbstractItemView {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; selection-background-color: {ACCENT}; selection-color: {ON_ACCENT}; outline: none; }}")
+        combo_css = self._combo_css()
         self.dd_in, self.dd_out = QComboBox(), QComboBox()
         for label, dd in (("Micro", self.dd_in), ("Sortie audio", self.dd_out)):
             dd.setStyleSheet(combo_css); dd.setFont(make_font(14))
@@ -591,6 +606,336 @@ class AthenaWindow(QMainWindow):
         center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.audio_box); cl.addStretch(1)
         ml.addWidget(center); ml.addStretch(1)
         self.audio_modal.clicked.connect(lambda: None)      # un clic à côté de la fenêtre ne la ferme pas (comme avant)
+
+    # ---------- fenêtre « Mes routines »
+    RT_HELP = {"meteo": "Prévisions du jour (Open-Meteo). Vide = ta ville (config.toml).",
+               "agenda": "Tes rendez-vous Google Agenda. Privé : jamais dans le journal.",
+               "mails": "Nombre de mails non lus par boîte, avec le bouton de ta messagerie.",
+               "emploi": "Offres autour de ta ville, comme « cherche un job ».",
+               "actu": "Une recherche web, résumée par Athena d'après les résultats (1 crédit Brave ou Tavily). Avec des sites : seulement leurs pages. "
+                       "À voix haute, Athena ne lit que les 2 premières phrases.",
+               "rappels": "Tes rappels, minuteurs et réveils du jour. Privé : jamais dans le journal.",
+               "news_ia": "Nouveaux modèles d'IA qui tiennent sur ta carte, et articles.",
+               "message": "Un texte à toi, affiché et dit tel quel."}
+    RT_EXAMPLE = {"ville": "ex. : Lyon", "metier": "ex. : cariste", "titre": "ex. : Football", "recherche": "ex. : résultats ligue 1 football",
+                  "texte": "ex. : Pense à boire un verre d'eau.", "sites": "ex. : cieletespace.fr, esa.int, nasa.gov"}
+
+    def _build_routines_modal(self, root):
+        self.rt_items, self.rt_sel = [], 0
+        self.rt_modal = ClickOverlay(root)
+        ml = vlay(self.rt_modal); ml.addStretch(1)
+        self.rt_box = Box(bg=PANEL, border=BORDER, radius=16)
+        bl = vlay(self.rt_box, (24, 20, 24, 20), 12)
+        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8)
+        hh.addWidget(Text("Mes routines", 20, TEXT, 600)); hh.addStretch(1)
+        close = IconButton("close", 22, TEXT_2, 40, "Fermer sans enregistrer"); close.clicked.connect(self.close_routines); hh.addWidget(close)
+        bl.addWidget(head)
+        bl.addWidget(Text("Dis ou écris une des phrases d'une routine : Athena enchaîne ses parties, dans l'ordre, chacune dans son bloc. "
+                          "« stop » l'arrête à tout moment.", 13, TEXT_2, wrap=True))
+        self.rt_tabs = QWidget(); self.rt_tabs_lay = FlowLayout(8); self.rt_tabs.setLayout(self.rt_tabs_lay)
+        bl.addWidget(self.rt_tabs)
+        self.rt_scroll = self._scroll_area()
+        self.rt_inner = FlowInner(); self.rt_lay = vlay(self.rt_inner, (0, 4, 10, 4), 10)
+        self.rt_scroll.setWidget(self.rt_inner)
+        bl.addWidget(self.rt_scroll, 1)
+        self.rt_error = Text("", 13, ACCENT, wrap=True); self.rt_error.setVisible(False); bl.addWidget(self.rt_error)
+        self.rt_delete = Clickable(radius=22); self.rt_delete.setFixedHeight(44)
+        dl = hlay(self.rt_delete, (14, 0, 16, 0), 6); dl.addWidget(Icon("delete_outline", 18, TEXT_2)); dl.addWidget(Text("Supprimer la routine", 14, TEXT_2, 500))
+        self.rt_delete.clicked.connect(self.delete_routine)
+        cancel = Clickable(radius=22); cancel.setFixedHeight(44); hlay(cancel, (18, 0, 18, 0)).addWidget(Text("Annuler", 15, TEXT_2, 500))
+        save = Clickable(border="#5A5F67", radius=22); save.setFixedHeight(44); hlay(save, (20, 0, 20, 0)).addWidget(Text("Enregistrer", 15, TEXT, 600))
+        run = Clickable(bg=ACCENT, radius=22); run.setFixedHeight(44)
+        rl = hlay(run, (16, 0, 20, 0), 6); rl.addWidget(Icon("play_arrow", 20, ON_ACCENT)); rl.addWidget(Text("Enregistrer et lancer", 15, ON_ACCENT, 600))
+        cancel.clicked.connect(self.close_routines); save.clicked.connect(lambda: self.save_routines(False)); run.clicked.connect(lambda: self.save_routines(True))
+        bl.addWidget(row(self.rt_delete, None, cancel, save, run, spacing=8))
+        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.rt_box); cl.addStretch(1)
+        ml.addWidget(center); ml.addStretch(1)
+        self.rt_modal.clicked.connect(lambda: None)        # un clic à côté ne ferme pas (on perdrait les changements)
+
+    def size_routines_box(self):
+        r = self.root.rect()
+        self.rt_box.setFixedSize(max(560, min(780, r.width() - 48)), max(420, min(820, r.height() - 48)))
+
+    def refresh_routines_summary(self):
+        try:
+            items, custom = engine.routines_for_editor()
+        except Exception:
+            items, custom = [], False
+        names = ", ".join(r.get("nom", "?") for r in items) or "aucune"
+        self.rt_summary.setText(f"{names}" + ("" if custom else " (réglée dans config.toml)"))
+        self.rtm_items = items
+        if hasattr(self, "rtm_count"):
+            self.rtm_count.setVisible(bool(items)); self.rtm_count_text.setText(str(len(items)))
+            self.rtm_pill.setMinimumWidth(0); self.rtm_pill.layout().activate(); self._fit_width(self.rtm_pill, 14)
+        if hasattr(self, "rtm_panel") and self.rtm_panel.isVisible(): self.build_routines_menu()
+
+    # ---------- menu déroulant « Routines »
+    def _build_routines_menu(self, root):
+        self.rtm_overlay = ClearOverlay(root); self.rtm_overlay.clicked.connect(self.close_routines_menu)
+        self.rtm_panel = Box(bg=PANEL, border=BORDER, radius=14); self.rtm_panel.setParent(root); self.rtm_panel.setFixedWidth(self.REM_W); self.rtm_panel.hide()
+        pl = vlay(self.rtm_panel, (16, 14, 16, 14), 10)
+        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8)
+        hh.addWidget(Text("Mes routines", 16, TEXT, 600)); hh.addStretch(1)
+        close = IconButton("close", 18, TEXT_2, 32, "Fermer"); close.clicked.connect(self.close_routines_menu); hh.addWidget(close)
+        pl.addWidget(head)
+        self.rtm_scroll = self._scroll_area()
+        self.rtm_inner = FlowInner(); self.rtm_lay = vlay(self.rtm_inner, (0, 0, 6, 0), 8); self.rtm_lay.addStretch(1)
+        self.rtm_scroll.setWidget(self.rtm_inner)
+        pl.addWidget(self.rtm_scroll, 1)
+        self.rtm_manage = Clickable(border="#5A5F67", radius=18); self.rtm_manage.setFixedHeight(36)
+        gl = hlay(self.rtm_manage, (12, 0, 16, 0), 6); gl.addWidget(Icon("settings", 16, TEXT)); gl.addWidget(Text("Gérer mes routines", 14, TEXT, 600))
+        self.rtm_manage.clicked.connect(lambda: self.open_routines())
+        self.rtm_new = Clickable(radius=18); self.rtm_new.setFixedHeight(36); self.rtm_new.setToolTip("Créer une nouvelle routine")
+        nl = hlay(self.rtm_new, (10, 0, 14, 0), 4); nl.addWidget(Icon("add", 18, TEXT_2)); nl.addWidget(Text("Nouvelle", 14, TEXT_2, 500))
+        self.rtm_new.clicked.connect(lambda: self.open_routines(new=True))
+        self.rtm_foot = row(self.rtm_manage, self.rtm_new, None, spacing=8)
+        pl.addWidget(self.rtm_foot)
+
+    def build_routines_menu(self):
+        while self.rtm_lay.count() > 1:
+            wdg = self.rtm_lay.takeAt(0).widget()
+            if wdg is not None: wdg.hide(); wdg.setParent(None); wdg.deleteLater()
+        if not self.rtm_items:
+            empty = Box(bg=SURFACE, border=BORDER, radius=12); el = vlay(empty, (16, 14, 16, 14), 10)
+            el.addWidget(Text("Aucune routine pour l'instant.", 15, TEXT, 600))
+            el.addWidget(Text("Une routine enchaîne ce que tu veux (météo, agenda, mails, actualités de tes sites préférés…) "
+                              "quand tu dis sa phrase, par exemple « routine du matin ».", 13, TEXT_2, wrap=True))
+            create = Clickable(bg=ACCENT, radius=18); create.setFixedHeight(36)
+            cl_ = hlay(create, (12, 0, 16, 0), 6); cl_.addWidget(Icon("add", 18, ON_ACCENT)); cl_.addWidget(Text("Créer une routine", 14, ON_ACCENT, 600))
+            create.clicked.connect(lambda: self.open_routines(new=True))
+            el.addWidget(row(create, None))
+            self.rtm_lay.insertWidget(0, empty)
+        for k, r in enumerate(self.rtm_items):
+            self.rtm_lay.insertWidget(k, self.routine_row(k, r))
+        self.rtm_foot.setVisible(bool(self.rtm_items))
+        self.rtm_new.setVisible(len(self.rtm_items) < routines_mod.MAX_ROUTINES)
+        self.fit_routines_menu()
+
+    def routine_row(self, k, r):
+        box = Box(bg=SURFACE, border=BORDER, radius=12); rl = hlay(box, (12, 8, 6, 8), 8)
+        rl.addWidget(Icon("event_repeat", 20, ACCENT), 0, Qt.AlignTop)
+        col = QWidget(); cl = vlay(col, (0, 0, 0, 0), 1)
+        cl.addWidget(ElideLabel(r.get("nom") or "Sans nom", 14, TEXT, 600))
+        phrases = r.get("phrases") or []
+        if phrases: cl.addWidget(ElideLabel(f"« {phrases[0]} »", 12, TEXT_2))
+        labels = [(p.get("titre") or "").strip() or routines_mod.TYPES.get(p.get("type"), ("?", []))[0]
+                  if p.get("type") == "actu" else routines_mod.TYPES.get(p.get("type"), ("?", []))[0] for p in r.get("parties", [])]
+        n = len(labels)
+        cl.addWidget(ElideLabel(f"{n} partie{'s' if n > 1 else ''} : " + ", ".join(labels), 12, TEXT_2, max_lines=2))
+        rl.addWidget(col, 1)
+        go = IconButton("play_arrow", 20, ACCENT, 34, "Lancer cette routine")
+        ed = IconButton("edit_outlined", 18, TEXT_2, 34, "Modifier cette routine")
+        go.clicked.connect(lambda k=k: self.launch_routine(k)); ed.clicked.connect(lambda k=k: self.open_routines(sel=k))
+        rl.addWidget(go, 0, Qt.AlignTop); rl.addWidget(ed, 0, Qt.AlignTop)
+        return box
+
+    def fit_routines_menu(self):
+        inner_w = self.REM_W - 32 - 10
+        content = 0
+        for i in range(self.rtm_lay.count() - 1):
+            wdg = self.rtm_lay.itemAt(i).widget()
+            if wdg is None: continue
+            if wdg.layout() is not None: wdg.layout().activate()
+            h = wdg.heightForWidth(inner_w)
+            content += (h if h > 0 else wdg.sizeHint().height()) + 8
+        scroll_h = max(40, min(420, content + 2))
+        self.rtm_scroll.setFixedHeight(scroll_h)
+        foot = 10 + 36 if self.rtm_foot.isVisibleTo(self.rtm_panel) else 0
+        self.rtm_panel.setFixedHeight(14 + 32 + 10 + scroll_h + foot + 14)
+        self.position_routines_menu()
+
+    def position_routines_menu(self):
+        """Le menu s'ouvre juste sous la pastille « Routines », sans dépasser de la fenêtre."""
+        top = self.rtm_pill.mapTo(self.root, QPoint(0, self.rtm_pill.height() + 6))
+        x = max(8, min(top.x(), self.root.width() - self.REM_W - 8))
+        self.rtm_panel.move(x, top.y())
+
+    def toggle_routines_menu(self):
+        if self.rtm_panel.isVisible(): self.close_routines_menu()
+        else: self.open_routines_menu()
+
+    def open_routines_menu(self):
+        self.close_reminders()
+        self.refresh_routines_summary()                    # relit routines.json (il a pu changer)
+        self.rtm_overlay.setGeometry(self.root.rect()); self.rtm_overlay.show(); self.rtm_overlay.raise_()
+        self.build_routines_menu()
+        self.rtm_panel.show(); self.rtm_panel.raise_(); self.position_routines_menu()
+
+    def close_routines_menu(self):
+        self.rtm_overlay.hide(); self.rtm_panel.hide()
+
+    def launch_routine(self, k):
+        """Lance une routine du menu : comme si sa 1re phrase avait été écrite."""
+        self.close_routines_menu()
+        if not (0 <= k < len(self.rtm_items)) or not self.rtm_items[k].get("phrases"): return
+        if not self.assistant: self.flash_hint("Athena est arrêtée : clique sur « Relancer »."); return
+        phrase = self.rtm_items[k]["phrases"][0]
+        threading.Thread(target=self.assistant.process_text, args=(phrase[0].upper() + phrase[1:],), daemon=True).start()
+
+    def open_routines(self, sel=0, new=False):
+        items, _custom = engine.routines_for_editor()
+        self.rt_items = copy.deepcopy(items)                # copie de travail : rien n'est écrit avant « Enregistrer »
+        self.rt_sel = sel if 0 <= sel < len(self.rt_items) else 0
+        if new and len(self.rt_items) < routines_mod.MAX_ROUTINES:
+            self.rt_items.append(routines_mod.new_routine(self.rt_items)); self.rt_sel = len(self.rt_items) - 1
+        self.close_routines_menu()
+        self.close_settings()
+        self.size_routines_box()
+        self.rt_error.setVisible(False)
+        self.render_routine_tabs(); self.render_routine()
+        self.rt_modal.setGeometry(self.root.rect()); self.rt_modal.show(); self.rt_modal.raise_()
+
+    def close_routines(self):
+        self.rt_modal.hide()
+
+    @staticmethod
+    def _clear(lay):
+        while lay.count():
+            it = lay.takeAt(0)
+            w = it.widget()
+            if w is not None: w.hide(); w.setParent(None); w.deleteLater()
+
+    def render_routine_tabs(self):
+        self._clear(self.rt_tabs_lay)
+        for i, r in enumerate(self.rt_items):
+            on = i == self.rt_sel
+            chip = Clickable(bg=ACCENT if on else SURFACE, border=None if on else BORDER, radius=17); chip.setFixedHeight(34)
+            hlay(chip, (14, 0, 14, 0)).addWidget(Text(r.get("nom") or "Sans nom", 14, ON_ACCENT if on else TEXT, 600 if on else 500))
+            chip.clicked.connect(lambda i=i: self.select_routine(i))
+            self.rt_tabs_lay.addWidget(chip)
+        if len(self.rt_items) < routines_mod.MAX_ROUTINES:
+            add = Clickable(border=BORDER, radius=17); add.setFixedHeight(34); add.setToolTip("Créer une nouvelle routine")
+            al = hlay(add, (10, 0, 14, 0), 4); al.addWidget(Icon("add", 18, TEXT_2)); al.addWidget(Text("Nouvelle", 14, TEXT_2, 500))
+            add.clicked.connect(self.add_routine)
+            self.rt_tabs_lay.addWidget(add)
+        self.rt_delete.setVisible(bool(self.rt_items))
+        self.rt_tabs.updateGeometry()
+
+    def select_routine(self, i):
+        self.rt_sel = i; self.render_routine_tabs(); self.render_routine()
+
+    def add_routine(self):
+        if len(self.rt_items) >= routines_mod.MAX_ROUTINES: return
+        self.rt_items.append(routines_mod.new_routine(self.rt_items))
+        self.select_routine(len(self.rt_items) - 1)
+
+    def delete_routine(self):
+        if not self.rt_items: return
+        del self.rt_items[self.rt_sel]
+        self.select_routine(max(0, self.rt_sel - 1))
+
+    def _field_label(self, text):
+        return Text(text, 12, TEXT_2)
+
+    def render_routine(self):
+        """Dessine la routine choisie (nom, phrases, parties). Redessiné seulement quand la liste des parties change (pas à chaque lettre tapée)."""
+        self._clear(self.rt_lay)
+        if not self.rt_items:
+            self.rt_lay.addWidget(Text("Aucune routine. Clique sur « Nouvelle » pour en créer une, "
+                                       "ou sur « Enregistrer » pour garder Athena sans routine.", 14, TEXT_2, wrap=True))
+            self.rt_lay.addStretch(1); return
+        r = self.rt_items[self.rt_sel]
+        name = QLineEdit(r.get("nom", "")); name.setMaxLength(40); name.setStyleSheet(self._input_css()); name.setPlaceholderText("Routine du soir")
+        def set_name(s, r=r):
+            r["nom"] = s; self.render_routine_tabs()
+        name.textEdited.connect(set_name)
+        self.rt_lay.addWidget(self._field_label("Nom")); self.rt_lay.addWidget(name)
+        phrases = QLineEdit(", ".join(r.get("phrases", []))); phrases.setMaxLength(400); phrases.setStyleSheet(self._input_css())
+        phrases.setPlaceholderText("routine du soir, bonne nuit athena")
+        phrases.textEdited.connect(lambda s, r=r: r.__setitem__("phrases", [p.strip() for p in s.split(",") if p.strip()]))
+        self.rt_lay.addWidget(self._field_label("Phrases pour la lancer (séparées par des virgules, au moins 2 mots chacune)"))
+        self.rt_lay.addWidget(phrases)
+        parts = r.setdefault("parties", [])
+        self.rt_lay.addWidget(Text(f"PARTIES ({len(parts)}/{routines_mod.MAX_PARTS})", 13, TEXT_2, 600))
+        for i, part in enumerate(parts):
+            self.rt_lay.addWidget(self._part_card(parts, i, part))
+        if len(parts) < routines_mod.MAX_PARTS:
+            dd = QComboBox(); dd.setStyleSheet(self._combo_css("7px 10px")); dd.setFont(make_font(14))
+            for k, (label, _f) in routines_mod.TYPES.items(): dd.addItem(label, k)
+            add = Clickable(border="#5A5F67", radius=18); add.setFixedHeight(36)
+            al = hlay(add, (10, 0, 16, 0), 4); al.addWidget(Icon("add", 18, TEXT)); al.addWidget(Text("Ajouter la partie", 14, TEXT, 600))
+            def do_add(dd=dd, parts=parts):
+                parts.append(routines_mod.new_part(dd.currentData())); self.render_routine()
+                QTimer.singleShot(50, lambda: self.rt_scroll.verticalScrollBar().setValue(self.rt_scroll.verticalScrollBar().maximum()))
+            add.clicked.connect(do_add)
+            self.rt_lay.addWidget(row(dd, add, None, spacing=8))
+        self.rt_lay.addStretch(1)
+
+    def _part_card(self, parts, i, part):
+        k = part.get("type")
+        label, fields = routines_mod.TYPES.get(k, ("?", []))
+        card = Box(bg=SURFACE, border=BORDER, radius=12); cl = vlay(card, (14, 10, 10, 12), 6)
+        top = QWidget(); tl = hlay(top, (0, 0, 0, 0), 8)
+        tl.addWidget(Text(f"{i + 1}.", 14, TEXT_2, 600)); tl.addWidget(Icon(routines_mod.ICONS.get(k, "chat"), 20, ACCENT))
+        tl.addWidget(Text(label, 15, TEXT, 600)); tl.addStretch(1)
+        def move(d, i=i):
+            j = i + d
+            if 0 <= j < len(parts): parts[i], parts[j] = parts[j], parts[i]; self.render_routine()
+        def remove(i=i):
+            del parts[i]; self.render_routine()
+        for icon, tip, fn, ok in (("arrow_upward", "Monter", lambda: move(-1), i > 0), ("arrow_downward", "Descendre", lambda: move(1), i < len(parts) - 1),
+                                  ("delete_outline", "Retirer cette partie", remove, True)):
+            b = IconButton(icon, 18, TEXT_2 if ok else BORDER, 32, tip if ok else "")
+            if ok: b.clicked.connect(fn)
+            tl.addWidget(b)
+        cl.addWidget(top)
+        if self.RT_HELP.get(k): cl.addWidget(Text(self.RT_HELP[k], 12, TEXT_2, wrap=True))
+        edits = {}
+        for key, flabel, limit, _req, choices in fields:
+            if choices:
+                dd = QComboBox(); dd.setStyleSheet(self._combo_css("6px 10px")); dd.setFont(make_font(14))
+                for v, lab in choices:
+                    if key == "longueur" and v == "normale":          # le nombre vient de config.toml
+                        n = engine.ROUTINE_NEWS_SENTENCES; lab = f"Normale ({n} phrase{'s' if n > 1 else ''})"
+                    dd.addItem(lab, v)
+                dd.setCurrentIndex(max(0, dd.findData(part.get(key))))
+                dd.currentIndexChanged.connect(lambda _n, dd=dd, key=key: part.__setitem__(key, dd.currentData()))
+                cl.addWidget(row(self._field_label(flabel), dd, None, spacing=10))
+            else:
+                le = QLineEdit(part.get(key, "")); le.setMaxLength(limit); le.setStyleSheet(self._input_css()); le.setPlaceholderText(self.RT_EXAMPLE.get(key, ""))
+                le.textEdited.connect(lambda s, key=key: part.__setitem__(key, s))
+                cl.addWidget(self._field_label(flabel)); cl.addWidget(le)
+                edits[key] = le
+        if k == "actu":
+            self._actu_examples(parts, i, part, edits)
+        return card
+
+    def _actu_examples(self, parts, i, part, edits):
+        """Exemples des champs vides d'une actualité : un thème différent pour chaque
+        actualité, puis des sites qui suivent le titre ou la recherche tapés."""
+        rank = sum(1 for p in parts[:i] if p.get("type") == "actu")
+        start = routines_mod.actu_examples("", "", rank)
+
+        def update(_s=""):
+            title, query, sites = routines_mod.actu_examples(part.get("titre", ""), part.get("recherche", ""), rank)
+            if "sites" in edits and sites:
+                edits["sites"].setPlaceholderText(f"ex. : {sites}")
+
+        for key, val in (("titre", start[0]), ("recherche", start[1])):
+            if key in edits and val:
+                edits[key].setPlaceholderText(f"ex. : {val}")
+        for key in ("titre", "recherche"):
+            if key in edits:
+                edits[key].textEdited.connect(update)
+        update()
+
+    def save_routines(self, run):
+        errors = engine.save_routines(self.rt_items)
+        if errors:
+            more = f"\n… et {len(errors) - 4} autre(s) problème(s)." if len(errors) > 4 else ""
+            self.rt_error.setText("Pas enregistré :\n• " + "\n• ".join(errors[:4]) + more); self.rt_error.setVisible(True)
+            return False
+        current = self.rt_items[self.rt_sel] if self.rt_items else None
+        self.rt_modal.hide(); self.refresh_routines_summary()
+        if run and current:
+            phrase = current["phrases"][0]
+            if self.assistant:
+                threading.Thread(target=self.assistant.process_text, args=(phrase[0].upper() + phrase[1:],), daemon=True).start()
+            else:
+                self.flash_hint("Routines enregistrées. Athena est arrêtée : clique sur « Relancer ».")
+        else:
+            self.flash_hint("Routines enregistrées." if self.rt_items else "Plus aucune routine : la pastille « Routines » permet d'en créer une.")
+        return True
 
     # ================================================================== mises à jour de l'affichage
     def refresh_mic(self):
@@ -1071,30 +1416,6 @@ class AthenaWindow(QMainWindow):
         if cid == self.conv_id: self.new_conversation()
         else: self.refresh_sidebar()
 
-    # ================================================================== News IA
-    def set_veille_badge(self, count=None, state=None):
-        self.veille_spin.setVisible(state == "checking")
-        if count is not None:
-            self.veille_count.setVisible(count > 0); self.veille_count_text.setText(str(count))
-        n = int(self.veille_count_text.text() or 0) if self.veille_count.isVisible() else 0
-        self.veille_pill.setToolTip("Vérification des nouveautés…" if state == "checking"
-                                    else "News IA indisponibles pour l'instant : clique pour réessayer" if state == "error"
-                                    else f"{n} nouveauté(s) à voir : clique pour les afficher" if n
-                                    else "News IA : clique pour afficher les nouveaux modèles")
-
-    def veille_click(self):
-        if not self.assistant: self.flash_hint("Athena est arrêtée : clique sur « Relancer ».")
-        elif self.is_busy(): self.flash_hint("Attends la fin de la réponse avant de lancer les News IA.")
-        else: threading.Thread(target=self.assistant.process_text, args=("donne-moi les news IA",), daemon=True).start()
-
-    def veille_startup_check(self):
-        self.ui_queue.put(("veille_state", "checking"))
-        try:
-            veille.get_data(force=True)
-            self.ui_queue.put(("veille_badge", veille.pending_count()))
-        except Exception:
-            self.ui_queue.put(("veille_state", "error"))
-
     # ================================================================== disposition
     def apply_layout(self):
         w = self.root.width() or self.width()
@@ -1109,8 +1430,10 @@ class AthenaWindow(QMainWindow):
     def eventFilter(self, obj, ev):
         if obj is self.root and ev.type() == QEvent.Resize:
             r = self.root.rect()
-            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.rem_overlay): ov.setGeometry(r)
+            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
+            self.size_routines_box()
             if self.rem_panel.isVisible(): self.position_reminders()
+            if self.rtm_panel.isVisible(): self.position_routines_menu()
             self.panel.setGeometry(r.width() - 360, 0, 360, r.height())
             self.apply_layout()
         return super().eventFilter(obj, ev)
@@ -1169,13 +1492,7 @@ class AthenaWindow(QMainWindow):
         elif msg_type == "agenda":
             self.pending_agenda = data if self.agenda_ok(data) else None
         elif msg_type == "veille":
-            ok_shape = self.veille_ok(data)
-            self.pending_veille = data if ok_shape else None
-            if ok_shape: self.set_veille_badge(0)
-        elif msg_type == "veille_badge":
-            self.set_veille_badge(int(data or 0))
-        elif msg_type == "veille_state":
-            self.set_veille_badge(state=data)
+            self.pending_veille = data if self.veille_ok(data) else None
         elif msg_type == "mails":
             self.pending_mails = data if self.mails_ok(data) else None
         elif msg_type == "tavily":

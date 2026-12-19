@@ -34,7 +34,9 @@ ICONS = {"attach_file": 0xe0b1, "description_outlined": 0xefae, "close": 0xe16a,
          "newspaper": 0xf0541, "mic": 0xe3e1, "mic_off": 0xe3e5, "arrow_upward": 0xe0a0, "refresh": 0xe514, "content_copy": 0xe190, "check": 0xe156,
          "info_outline": 0xe33d, "auto_stories": 0xe0bf, "open_in_new": 0xe45c, "place_outlined": 0xf2ac, "mail_outline": 0xe3c4, "event_repeat": 0xf04fb,
          "star": 0xe5f9, "add": 0xe047, "push_pin": 0xe4f4, "push_pin_outlined": 0xf2d7, "delete_outline": 0xe1bb,
-         "alarm_outlined": 0xee66, "edit_outlined": 0xf00d, "timer_outlined": 0xf44a, "expand_more": 0xe246}
+         "alarm_outlined": 0xee66, "edit_outlined": 0xf00d, "timer_outlined": 0xf44a, "expand_more": 0xe246,
+         "wb_sunny": 0xe6d9, "event": 0xe23e, "mail": 0xe3c3, "work": 0xe6f2, "public": 0xe4f0, "alarm": 0xe072, "auto_awesome": 0xe0b7,
+         "chat": 0xe153, "arrow_downward": 0xe097, "play_arrow": 0xe4cb}
 _icon_family = "Material Icons"
 
 

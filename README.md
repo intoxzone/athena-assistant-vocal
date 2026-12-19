@@ -14,7 +14,7 @@ Une interface sombre et sobre : le compteur de tokens et l'historique des discus
 
 **Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
 
-**Rappels.** Le menu « Rappels », à gauche de « News IA », liste les rappels, minuteurs et réveils en cours. On peut les modifier (texte, date, heure) ou les supprimer, à la souris comme à la voix.
+**Rappels.** Le menu « Rappels », en haut de la fenêtre, liste les rappels, minuteurs et réveils en cours. On peut les modifier (texte, date, heure) ou les supprimer, à la souris comme à la voix.
 
 ![Le menu des rappels](docs/captures/Athena-3.png)
 
@@ -38,8 +38,8 @@ Une interface sombre et sobre : le compteur de tokens et l'historique des discus
 - **Mails (lecture seule)** : « résume mes mails ». Le résumé n'est jamais lu à voix haute, seul le nombre de mails non lus l'est. Un bouton ouvre ensuite ta messagerie : Thunderbird, Outlook, eM Client, Mailbird, un autre logiciel ou ta boîte dans le navigateur (réglage `messagerie`, ou `Configurer.bat`).
 - **Agenda Google (lecture seule)** : « j'ai quoi de prévu demain ? ».
 - **Offres d'emploi** : « cherche des offres de cariste » (recherche web, ou API France Travail si tu y as accès).
-- **Routine du matin** : météo ([Open-Meteo](https://open-meteo.com)), agenda, mails, offres d'emploi et actualités, enchaînés en un seul message.
-- **News IA** : repère les nouveaux modèles de langage qui tiennent sur ta carte graphique et des articles en français.
+- **Routines** : « routine du matin » enchaîne météo ([Open-Meteo](https://open-meteo.com)), agenda, mails, offres d'emploi et actualités. La pastille **Routines**, en haut de la fenêtre, les liste : lance-les ou modifie-les d'un clic. Dans **Mes routines** (depuis la pastille ou ⚙), crée les tiennes (« routine du soir »…) : leurs phrases, l'ordre des parties, tes propres sujets d'actualité (éventuellement limités à tes sites préférés, avec un résumé court, normal ou long), la météo d'une autre ville, tes rappels du jour, les News IA ou un message à toi.
+- **News IA** : repère les nouveaux modèles de langage qui tiennent sur ta carte graphique et des articles en français. Dis « donne-moi les news IA », ou ajoute-les à une routine.
 - **Historique des discussions** dans une barre latérale (3 jours de conservation, discussions épinglables).
 
 Les outils (mails, agenda, emploi, pages web, documents, routine) sont déclenchés **par le code**, pas par le modèle : un petit modèle local appelle mal les outils, et ça évite qu'un texte piégé dans un mail ou une page lui donne des ordres.
@@ -125,7 +125,7 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 
 Les versions des composants sont **volontairement figées** sur celles qui ont été testées : whisper.cpp **v1.9.2** (les versions 1.9.3 et suivantes ne publient plus de binaires Windows) et Silero VAD **v6.2.3**. Le détail est dans `app/installer.ps1`.
 
-> **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `prefs.json`, `history.json`, `reminders.json`, `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
+> **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `prefs.json`, `history.json`, `reminders.json`, `routines.json`, `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
 
 Passe ensuite à la [configuration](#configuration).
 

@@ -147,7 +147,7 @@ if (-not $Simulation) {
 # --- Ce qui existe -----------------------------------------------------------------------------
 $Depot    = (Test-Path (Join-Path $App '.git')) -or (Test-Path (Join-Path $Racine '.git'))
 $Dossiers = @(Get-Existants $Racine @('venv', 'whisper', 'whisper-cpu', 'kokoro', 'vosk', 'silero'))
-$Donnees  = @(Get-Existants $App @('config.toml', 'config.toml.*', 'prefs.json*', 'history.json*', 'reminders.json*', 'usage.json*', 'veille_vue.json*', 'agenda_token.json*'))
+$Donnees  = @(Get-Existants $App @('config.toml', 'config.toml.*', 'prefs.json*', 'history.json*', 'reminders.json*', 'routines.json*', 'usage.json*', 'veille_vue.json*', 'agenda_token.json*'))
 $Code     = @()
 if (-not $Depot) {
     $Code += Get-Existants $App @('*.py', '*.pyw', '*.ps1', '*.bat', 'requirements.txt', 'config.exemple.toml', '.gitignore', 'assets', '__pycache__', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png', 'Athena.lnk')

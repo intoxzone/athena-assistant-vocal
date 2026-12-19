@@ -166,7 +166,7 @@ compteur_brave        = true
 # publiques seulement (rien de personnel n'est envoyé), aucun modèle de langage : les cartes sont fabriquées par le code.
 # Ce que tu as déjà vu est mémorisé dans veille_vue.json (personnel, ignoré par Git).
 actif           = true     # false = pas de News IA du tout (la pastille disparaît)
-verif_demarrage = true     # vérification discrète au démarrage d'Athena : met à jour le compteur de la pastille
+verif_demarrage = true     # plus utilisé (la pastille « News IA » a été retirée : demande-les, ou mets-les dans une routine)
 jours           = 30       # modèles des N derniers jours
 jours_articles  = 7        # articles des N derniers jours
 # Taille du fichier du modèle en Q4 (ton Qwen 3.5 9B fait 5,24 Go et occupe ~6,4 Go de VRAM sur 8) :
@@ -254,6 +254,8 @@ thunderbird_exe = ""
 # « Routine du matin » : dis (ou écris) une de ces phrases, Athena enchaîne les parties ci-dessous, chacune dans son bloc.
 # À voix haute elle reste brève (une ou deux phrases par partie) ; le détail, les cartes et les sources sont à l'écran.
 # La commande « stop » (voix, ou bouton Stop, ou taper « stop ») coupe la voix et arrête la routine.
+# Depuis ⚙ > Mes routines, tu peux créer tes propres routines (plusieurs, avec leurs phrases et leurs parties) : elles sont enregistrées
+# dans routines.json, et alors « phrases », « parties », « recherche_politique » et « recherche_monde » ci-dessous ne servent plus.
 phrases = ["routine du matin", "routine matinale", "lance la routine"]
 # Parties dans l'ordre. Choix : "meteo", "agenda", "mails", "emploi", "politique", "monde". Retire-en pour les sauter.
 parties = ["meteo", "agenda", "mails", "emploi", "politique", "monde"]
@@ -263,7 +265,8 @@ longitude = 2.3522
 # Recherches d'actualité (via ton SearXNG, résultats du jour, résumés par Qwen uniquement d'après ces résultats).
 recherche_politique = "actualité politique France aujourd'hui"
 recherche_monde     = "actualité internationale monde aujourd'hui"
-phrases_actu = 4     # phrases maximum par résumé d'actualité (à l'écran ; à voix haute : les 2 premières)
+phrases_actu = 4     # phrases maximum d'un résumé d'actualité de longueur « Normale » (à l'écran ; à voix haute : les 2 premières).
+                     # Dans « Mes routines », chaque actualité peut aussi être « Courte » (2 phrases) ou « Longue » (6 phrases).
 delai        = 10    # secondes max pour joindre la météo / la recherche
 # À voix haute, Athena fait une pause entre les parties : pendant ce silence, « stop » est entendu (pendant qu'elle parle, sa propre voix
 # qui revient dans les haut-parleurs couvre le « stop », mesuré). Le bouton Stop et le « stop » tapé marchent à tout moment.
