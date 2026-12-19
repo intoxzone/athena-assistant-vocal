@@ -58,6 +58,7 @@ def isole(tmp_path, monkeypatch):
     monkeypatch.setattr(recherche, "_official", {"used": None, "month": None})
     monkeypatch.setattr(recherche, "_TAVILY_NOTIFY", None)
     monkeypatch.setattr(recherche, "_USAGE_NOTIFY", None)
+    monkeypatch.setattr(engine, "_jooble_pause", {"until": 0.0, "why": ""})   # Jooble : aucune pause héritée d'un autre test
     monkeypatch.setattr(routines, "PATH", str(tmp_path / "routines.json"))
     monkeypatch.setattr(reminders, "REMINDERS_PATH", str(tmp_path / "reminders.json"))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))

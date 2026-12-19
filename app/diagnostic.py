@@ -475,6 +475,9 @@ def verifier_services(r, eng):
     if getattr(eng, "SEARX_URL", ""):
         r.ligne(OK if eng.searx_configured() else WARN, "SearXNG : adresse réglée, mot de passe " + oui(defini("ATHENA_SEARX_PASSWORD"), False),
                 "" if eng.searx_configured() else "Le mot de passe (ATHENA_SEARX_PASSWORD) manque : lance Configurer.bat.")
+    jooble_ok = defini(getattr(eng, "JOOBLE_KEY_ENV", "ATHENA_JOOBLE_KEY"))
+    r.ligne(INFO, "Offres d'emploi : " + ("Jooble (clé définie), recherche web en secours" if jooble_ok and getattr(eng, "JOOBLE_ACTIVE", True)
+                                          else "recherche web (pas de clé Jooble)" if not jooble_ok else "recherche web (Jooble désactivé dans config.toml)"))
     comptes = [a for a in (getattr(eng, "MAIL_ACCOUNTS", {}) or {}).values() if isinstance(a, dict)]
     if comptes:
         sans = sum(1 for a in comptes if not defini(a.get("mot_de_passe_env", "")))

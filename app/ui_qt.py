@@ -1094,7 +1094,11 @@ class AthenaWindow(QMainWindow):
         if src.get("snippet"): cl.addWidget(ElideLabel(src["snippet"], 14, ANSWER, max_lines=3))
         b_open, b_read = pill_button("open_in_new", "Ouvrir", True), pill_button("auto_stories", "Lire")
         b_open.clicked.connect(lambda u=url: open_url(u)); b_read.clicked.connect(lambda u=url: self.read_page(u))
-        cl.addWidget(row(b_open, b_read, None, spacing=8))
+        via = str(src.get("via") or "").strip()                      # « via Jooble » (offres de l'API) ; rien pour la recherche web
+        if via:
+            lab = ElideLabel(f"via {via}", 12, TEXT_2); lab.setToolTip(f"Offre trouvée par : {via}")
+            cl.addWidget(row(b_open, b_read, lab, None, spacing=8))
+        else: cl.addWidget(row(b_open, b_read, None, spacing=8))
         return card
 
     def sources_block(self, sources):

@@ -76,7 +76,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
 - ✉️ **Mails (lecture seule)** — « résume mes mails » (le résumé n'est jamais lu à voix haute, seul le nombre de non lus l'est), puis un bouton ouvre ta messagerie (Thunderbird, Outlook, eM Client, Mailbird ou ton navigateur).
 - 📅 **Agenda Google (lecture seule)** — « j'ai quoi de prévu demain ? »
-- 💼 **Offres d'emploi** — « cherche des offres d'emploi de cariste » (recherche web, ou API France Travail si tu y as accès).
+- 💼 **Offres d'emploi** — « cherche des offres d'emploi de cariste » (vraies annonces avec l'API gratuite Jooble si tu as une clé, sinon recherche web).
 - 🤖 **News IA** — les nouveaux modèles qui tiennent sur ta carte graphique, et des articles en français.
 
 > [!TIP]
@@ -294,7 +294,7 @@ puis ferme et rouvre ton terminal. `Configurer.bat` enregistre lui-même celles 
 | `ATHENA_SEARX_PASSWORD` (et `ATHENA_SEARX_USER`, ou `[recherche] utilisateur`) | recherche web, seulement si tu utilises ton propre SearXNG (authentification basique) |
 | `ATHENA_MAIL_1_PASSWORD`, `ATHENA_MAIL_2_PASSWORD`… | une variable par boîte mail déclarée dans `config.toml` |
 | `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google (puis `app/Connecter-agenda.bat`, une seule fois) |
-| `ATHENA_FT_ID`, `ATHENA_FT_SECRET` | API France Travail (facultatif) |
+| `ATHENA_JOOBLE_KEY` | offres d'emploi par l'API Jooble, clé gratuite à demander sur fr.jooble.org/api/about (facultatif) |
 | `ATHENA_BRAVE_ADMIN_KEY` | compteur officiel Brave : clé d'administration avec le seul droit `usage:read` (facultatif) |
 | `ATHENA_TAVILY_KEY` | recherche de secours Tavily (facultatif) |
 
@@ -331,7 +331,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - **La recherche web demande un fournisseur** : une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique), ou une clé Tavily. Sans aucun des trois, Athena répond sans chercher. Avec Brave en direct, tes questions partent chez Brave (et chez Tavily si le secours s'en mêle) ; tu n'as ni Bing ni Google, seulement Brave, avec Tavily en secours. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
 - Un modèle de 9 milliards de paramètres reste faillible : il peut se tromper ou inventer. Une consigne d'honnêteté, les sources affichées, les exposés rédigés d'après Wikipédia et la mention « réponse de mémoire, non vérifiée » limitent le problème sans le supprimer.
 - Le mot « stop » n'est pas entendu pendant qu'Athena parle dans des haut-parleurs (sa propre voix le couvre) ; il l'est entre deux phrases, et le bouton Stop marche toujours.
-- L'API France Travail est désactivée par défaut (`source = "web"`) : elle a été écrite d'après la documentation, sans pouvoir être validée avec de vraies clés.
+- Offres d'emploi : Jooble permet 100 recherches par jour avec une clé gratuite, qui doit venir du site français (fr.jooble.org). Au-delà, ou sans clé, Athena cherche les offres sur le web : ce sont alors des liens vers des sites d'emploi, pas toujours des annonces précises. L'API France Travail n'est plus ouverte aux particuliers.
 - Whisper `small` se trompe parfois sur les noms propres et sur certains mots (« rappel » devient « appel ») ; l'option `amorce` de la configuration aide à l'orienter, et le code rattrape les erreurs les plus courantes pour les minuteurs et les rappels.
 - Documents : les PDF scannés ne sont pas lus (pas de reconnaissance de texte) ; les images, graphiques, commentaires et formules Excel sont ignorés. Un résumé de gros document peut durer plusieurs minutes (le bouton Stop l'interrompt).
 
@@ -354,6 +354,7 @@ Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'inté
 | `config.py` | réglages : valeurs par défaut et lecture de `config.toml` |
 | `audio.py` | micros et sorties, mot de réveil (Vosk), voix (Kokoro), transcription (Whisper), détection de la parole (Silero), carillons |
 | `recherche.py` | recherche web : Brave, Tavily, SearXNG, mode mixte, compteurs et quotas, nettoyage des résultats |
+| `jooble.py` | offres d'emploi par l'API Jooble |
 | `mails.py` | mails non lus en lecture seule (IMAP), capsules, bouton « Ouvrir ma messagerie » |
 | `agenda.py`, `connecter_agenda.py` | Google Agenda (OAuth, lecture seule) |
 | `veille.py` | « News IA » |

@@ -11,6 +11,7 @@ import meteo                                    # météo à la demande par le c
 import reminders                                # rappels, minuteurs, réveils locaux (voir reminders.py)
 import usage as usage_mod                       # compteur mensuel des recherches Brave (voir usage.py)
 import routines as routines_mod                 # routines personnalisables (voir routines.py)
+import jooble                                   # offres d'emploi par l'API Jooble (voir jooble.py)
 import documents                                # lecture de PDF, Word, Excel, PowerPoint, OpenDocument et fichiers texte (voir documents.py)
 import config                                   # réglages : valeurs par défaut + lecture de config.toml (voir config.py)
 from config import *                            # les réglages restent accessibles sous leur nom habituel (MODEL_NAME, ROOT...)
@@ -514,16 +515,11 @@ def wiki_article(subject, strict=False):
 
 
 # =====================================================================================
-#  Outil « offres d'emploi » (API officielle France Travail, lecture seule : Athena ne postule à rien)
+#  Outil « offres d'emploi » (API Jooble si une clé existe, sinon recherche web ; lecture seule : Athena ne postule à rien)
 # =====================================================================================
 class JobError(Exception):
     """Recherche d'offres impossible : le message est affiché tel quel (jamais de clé secrète dedans)."""
 
-
-_FT_TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire"
-_FT_SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search"
-_FT_SCOPE = "api_offresdemploiv2 o2dsoffre"
-_ft_token = {"value": None, "expires": 0.0}
 
 _JOB_STRONG_RE = re.compile(r"\b(offres? d emplois?|offres? emplois?|annonces? d emplois?|annonces? emplois?|france travail|pole emploi)\b")
 _JOB_NOUN_RE = re.compile(r"\b(emplois?|jobs?|boulots?|postes?|annonces?|offres?|recrutements?)\b")
@@ -535,6 +531,8 @@ _JOB_WORD_RE = re.compile(r"\b(jobs?|boulots?|taf|emplois?)\b")
 _JOB_NOT_RE = re.compile(r"\b(emploi du temps|(droit|code|contrat|temps|duree|conditions?|lieu|accident|inspection|medecine|loi|lois|"
                          r"charge|volume|organisation) (du|de|des|d) travail)\b")
 _JOB_CONTRACTS = {"cdi": "CDI", "cdd": "CDD", "interim": "MIS", "saisonnier": "SAI", "saisonniere": "SAI"}
+_CONTRACT_LABELS = {"CDI": "CDI", "CDD": "CDD", "MIS": "intérim", "SAI": "saisonnier"}       # code -> mot affiché et cherché
+_CONTRACT_TYPE_RE = {"CDI": r"\bcdi\b", "CDD": r"\bcdd\b", "MIS": r"interim", "SAI": r"saison"}   # reconnaître le contrat d'une offre
 _JOB_STOP = set("""cherche cherches chercher trouve trouves trouver recherche rechercher montre montres moi me des de du d l la le les un une
     offre offres emploi emplois annonce annonces job jobs boulot boulots poste postes recrutement recrutements france travail pole
     sur pres autour vers a au aux en dans pour avec et ou y il existe dispo disponible disponibles quelles quelle quels quel
@@ -592,64 +590,48 @@ def parse_job_request(text):
     return " ".join(kw[:4]), contract, place, missing
 
 
-def _ft_get_token():
-    cid, secret = get_secret("ATHENA_FT_ID", ""), get_secret("ATHENA_FT_SECRET", "")
-    if not cid or not secret:
-        raise JobError("les clés France Travail sont absentes : définis les variables d'environnement ATHENA_FT_ID et ATHENA_FT_SECRET "
-                       "(setx dans PowerShell, puis ferme complètement VS Code et rouvre-le)")
-    if _ft_token["value"] and time.time() < _ft_token["expires"]: return _ft_token["value"]
-    try:
-        r = requests.post(_FT_TOKEN_URL, data={"grant_type": "client_credentials", "client_id": cid, "client_secret": secret,
-                                                       "scope": f"application_{cid} {_FT_SCOPE}"},   # le droit « application_<identifiant> » est propre à ton application
-                          headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=JOB_TIMEOUT)
-    except requests.exceptions.RequestException:
-        raise JobError("France Travail est injoignable (connexion ou serveur)")
-    if r.status_code != 200:
-        try: j = r.json(); why = " ".join(str(x) for x in (j.get("error"), j.get("error_description")) if x)[:150]   # raison donnée par le serveur (sans clé)
-        except Exception: why = ""
-        raise JobError(f"France Travail refuse la connexion (code {r.status_code}" + (f" : {why}" if why else "") + ") : vérifie l'identifiant et la clé secrète, "
-                       "et que l'API « Offres d'emploi » est bien activée sur ton application")
-    try:
-        data = r.json(); _ft_token["value"] = data["access_token"]
-        _ft_token["expires"] = time.time() + max(60, int(data.get("expires_in", 1500)) - 60)
-    except (ValueError, KeyError):
-        raise JobError("réponse inattendue de France Travail à la connexion")
-    return _ft_token["value"]
+def contract_label(code):
+    """« MIS » -> « intérim » (mot affiché et ajouté aux mots cherchés) ; None -> ""."""
+    return _CONTRACT_LABELS.get(code or "", code or "")
 
 
-def fetch_jobs(keywords, commune, radius, contract=None, limit=None):
-    """Offres récentes (les plus récentes d'abord) : liste de dicts {title, company, place, contract, salary, date, url}."""
+def contract_matches(code, offer_type):
+    """Faux seulement si le type de l'offre (« CDD », « Intérimaire »...) est clairement UN AUTRE contrat que celui demandé.
+    Un type vide ou sans contrat (« Temps plein ») est gardé : on ne sait pas."""
+    if not code: return True
+    t = normalize_text(offer_type or "")
+    if re.search(_CONTRACT_TYPE_RE.get(code, r"$^"), t): return True
+    return not any(re.search(rx, t) for rx in _CONTRACT_TYPE_RE.values())
+
+
+_jooble_pause = {"until": 0.0, "why": ""}           # Jooble mis de côté après une clé refusée (24 h) ou la limite du jour (jusqu'à minuit UTC)
+
+
+def jooble_available():
+    """Vrai si Jooble peut servir : réglage [emploi] jooble, clé ATHENA_JOOBLE_KEY définie, pas en pause."""
+    return bool(JOOBLE_ACTIVE and get_secret(JOOBLE_KEY_ENV) and time.time() >= _jooble_pause["until"])
+
+
+def _jooble_fail(err):
+    """Met Jooble en pause après une erreur : clé refusée 24 h, limite du jour jusqu'à minuit (UTC), autre erreur 5 min."""
+    now = time.time()
+    if err.fatal: until = now + 24 * 3600
+    elif err.quota: until = (now // 86400 + 1) * 86400 + 60          # minuit UTC suivant (+ 1 min de marge)
+    else: until = now + 300
+    _jooble_pause.update(until=until, why=str(err))
+
+
+def fetch_jooble(keywords, city, contract=None, limit=None):
+    """Offres de Jooble pour « mots-clés » + contrat autour de la ville, les plus récentes d'abord. Lève jooble.JoobleError (et met en pause)."""
     limit = limit or JOB_MAX
-    params = {"commune": commune, "distance": radius, "range": f"0-{limit - 1}", "sort": 1}
-    if keywords: params["motsCles"] = keywords
-    if contract: params["typeContrat"] = contract
-    for attempt in (1, 2):
-        token = _ft_get_token()
-        try:
-            r = requests.get(_FT_SEARCH_URL, params=params, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=JOB_TIMEOUT)
-        except requests.exceptions.RequestException:
-            raise JobError("France Travail est injoignable (connexion ou serveur)")
-        if r.status_code == 401 and attempt == 1:
-            _ft_token["value"] = None; continue                     # jeton expiré : on en redemande un
-        break
-    if r.status_code == 204: return []
-    if r.status_code in (401, 403): raise JobError("accès refusé à l'API Offres d'emploi : active-la sur ton application francetravail.io")
-    if r.status_code == 429: raise JobError("trop de demandes envoyées à France Travail, réessaie dans quelques secondes")
-    if r.status_code not in (200, 206): raise JobError(f"France Travail a répondu une erreur (code {r.status_code})")
-    try: raw = r.json().get("resultats") or []
-    except ValueError: raise JobError("réponse illisible de France Travail")
-    jobs = []
-    for o in raw[:limit]:
-        oid = str(o.get("id") or "")
-        url = ((o.get("origineOffre") or {}).get("urlOrigine") or "").strip()
-        if not url.lower().startswith(("http://", "https://")):
-            url = f"https://candidat.francetravail.fr/offres/recherche/detail/{oid}" if oid else ""
-        jobs.append({"title": " ".join(str(o.get("intitule") or "Offre sans titre").split())[:120],
-                     "company": " ".join(str((o.get("entreprise") or {}).get("nom") or "").split())[:80],
-                     "place": " ".join(str((o.get("lieuTravail") or {}).get("libelle") or "").split())[:60],
-                     "contract": str(o.get("typeContrat") or ""), "salary": " ".join(str((o.get("salaire") or {}).get("libelle") or "").split())[:80],
-                     "date": str(o.get("dateCreation") or "")[:10], "url": url})
-    return jobs
+    words = " ".join(x for x in (keywords, contract_label(contract)) if x)       # Jooble n'a pas de filtre « contrat » : le mot est cherché
+    try:
+        jobs = jooble.search(get_secret(JOOBLE_KEY_ENV), words, city, JOB_RADIUS, count=20, timeout=JOB_TIMEOUT)
+    except jooble.JoobleError as e:
+        _jooble_fail(e); raise
+    jobs = [j for j in jobs if contract_matches(contract, j["type"])]
+    jobs.sort(key=lambda j: j["date"], reverse=True)                     # tri stable : à date égale, l'ordre de Jooble est gardé
+    return jobs[:limit]
 
 
 _REF_CODE_RE = re.compile(r"^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,9}$")     # référence d'annonce du genre « 216CKHV »
@@ -686,13 +668,13 @@ def _mentions_city(res, city):
 
 
 def search_jobs_web(keywords, city, contract=None, limit=None):
-    """Plan B (API France Travail indisponible) : annonces trouvées par ton SearXNG, sites d'emploi connus d'abord.
+    """Recherche web des offres (sans clé Jooble, ou si Jooble est indisponible) : sites d'emploi connus d'abord.
     Retourne [{title, site, snippet, url}]. Les liens renvoient souvent vers une page de résultats d'un site d'emploi."""
     limit = limit or JOB_MAX
     password = get_secret("ATHENA_SEARX_PASSWORD")
     mode = search_mode(mixed=False)                           # offres d'emploi : un seul fournisseur (il faut des pages de résultats, pas un mélange)
     if not mode: raise JobError(search_not_configured_text())
-    q = " ".join(x for x in ("offres emploi", keywords, contract, f'"{city}"') if x)       # ville entre guillemets : le moteur doit la trouver
+    q = " ".join(x for x in ("offres emploi", keywords, contract_label(contract), f'"{city}"') if x)       # ville entre guillemets : le moteur doit la trouver
     raw = []
     for page in (1, 2):                                       # une 2e page si la 1re ne suffit pas (le filtre « ville » écarte beaucoup)
         if mode != "searxng":                                 # sans SearXNG : Brave en direct (20 résultats par page), Tavily en secours
@@ -1799,7 +1781,7 @@ class AssistantEngine:
                     self._run_veille()                        # nouveaux modèles IA et articles : cartes fabriquées par le code, sans modèle
                     full, tool_calls = "", []
                 elif job_req:
-                    full = self._job_search(text)             # offres France Travail : affichées telles quelles, pas de modèle
+                    full = self._job_search(text)             # offres d'emploi : affichées telles quelles, pas de modèle
                     tool_calls = []
                 elif mail_req:
                     self._mail_unread, self._mail_data = 0, None
@@ -1923,45 +1905,45 @@ class AssistantEngine:
                 self._wait_speech()            # on ne réécoute qu'une fois la réponse entièrement dite
 
     def _job_search(self, text):
-        """Cherche des offres sur France Travail (API officielle, lecture seule) autour de la ville dite, sinon de la ville par défaut.
+        """Cherche des offres autour de la ville dite, sinon de la ville par défaut : Jooble d'abord (si une clé existe), sinon la recherche web.
         Le texte des offres n'est pas passé au modèle : il est mis en forme par le code (rien à inventer, rien à injecter)."""
         keywords, contract, place, missing = parse_job_request(text)
-        commune, city = place if place else (JOB_COMMUNE, JOB_CITY)
-        radius = JOB_RADIUS
-        if not commune: raise JobError("aucune ville n'est configurée : renseigne [emploi] commune_insee dans config.toml")
+        city = place[1] if place else JOB_CITY
+        if not city: raise JobError("aucune ville n'est configurée : renseigne [emploi] ville dans config.toml")
         self._set_status("Recherche d'offres...")
-        if JOB_SOURCE.strip().lower() != "api":      # réglage par défaut : recherche web directe, l'API n'est pas essayée
-            return self._job_search_web(keywords, city, contract, missing, api_down=False)
+        what = (f" pour « {keywords} »" if keywords else "") + (f" en {contract_label(contract)}" if contract else "")
+        note = f"\n(Je n'ai pas reconnu la ville « {missing} » : j'ai cherché à {city}.)" if missing else ""
+        if not jooble_available():
+            return self._job_search_web(keywords, city, contract, missing)
         try:
-            jobs = fetch_jobs(keywords, commune, radius, contract)
-        except JobError as e:                       # API France Travail indisponible : plan B (recherche web)
-            self._log(f"[Emploi] API France Travail indisponible ({e}) : bascule sur la recherche web")
-            return self._job_search_web(keywords, city, contract, missing, api_down=True)
-        self._log(f"[Emploi] « {keywords or 'toutes'} »{' ' + contract if contract else ''} · {city} {radius} km → {len(jobs)} offre(s)")
-        what = (f" pour « {keywords} »" if keywords else "") + (f" en {contract}" if contract else "")
-        where = f"à {city}" if radius == 0 else f"autour de {city} (rayon {radius} km)"
-        note = f"\n(Je n'ai pas reconnu la ville « {missing} » : j'ai cherché autour de {city}.)" if missing else ""
+            jobs = fetch_jooble(keywords, city, contract)
+        except jooble.JoobleError as e:
+            self._log(f"[Emploi] Jooble indisponible ({e}) : recherche web à la place")
+            return self._job_search_web(keywords, city, contract, missing, why=f"Jooble indisponible ({e})")
+        radius = jooble.snap_radius(JOB_RADIUS)
+        self._log(f"[Emploi] Jooble « {keywords or 'toutes'} »{' ' + contract_label(contract) if contract else ''} · {city} {radius} km → {len(jobs)} offre(s)")
         if not jobs:
-            if self.mode == "oral": self._say("Je n'ai trouvé aucune offre.")
-            return f"Aucune offre{what} {where}.{note}\nEssaie avec moins de mots, ou demande un rayon plus large dans config.toml (rayon_km)."
+            return self._job_search_web(keywords, city, contract, missing, why="Jooble n'a trouvé aucune offre")
+        where = f"autour de {city}" + (f" ({radius} km)" if radius else "")     # même à 0 km, Jooble ajoute les communes voisines
         if self.mode == "oral": self._say("J'affiche les offres.")        # une seule phrase : le détail est à l'écran
-        # Les offres s'affichent en cartes dans l'interface ; le texte ne garde que l'en-tête et la mention de la licence
-        self._sources = [offer_card(j["title"], " · ".join(b for b in (j["company"], j["place"]) if b),
-                                    " · ".join(b for b in (j["contract"], j["salary"], j["date"]) if b), j["url"]) for j in jobs if j["url"]]
+        cards = []
+        for j in jobs:
+            date = f"publiée le {j['date'][8:10]}/{j['date'][5:7]}" if j["date"] else ""
+            info = " · ".join(b for b in (j["type"], j["salary"], date) if b)
+            snippet = short_text(j["snippet"], 160)
+            cards.append(dict(offer_card(j["title"], " · ".join(b for b in (j["company"], j["place"], j["source"]) if b),
+                                         " — ".join(b for b in (info, snippet) if b), j["url"]), via="Jooble"))
+        self._sources = cards
         self._wanted = max(self._wanted, len(self._sources))
-        # Mention exigée par la licence (art. 4) : source, date de dernière mise à jour, lien vers la licence
-        latest = max((j["date"] for j in jobs if j["date"]), default="")
-        credit = ("\nSource : France Travail" + (f" (offre la plus récente du {latest})" if latest else "") +
-                  " · licence : https://francetravail.io/produits-partages/documentation/conditions-dutilisation-api/licence-offres-emploi")
-        return f"{len(jobs)} offre{'s' if len(jobs) > 1 else ''}{what} {where}, les plus récentes d'abord :" + note + credit
+        return f"{len(jobs)} offre{'s' if len(jobs) > 1 else ''}{what} {where}, les plus récentes d'abord (source : Jooble) :" + note
 
-    def _job_search_web(self, keywords, city, contract, missing, api_down=False):
-        """Plan B des offres d'emploi : résultats SearXNG mis en forme par le code (pas de modèle, rien d'inventé)."""
+    def _job_search_web(self, keywords, city, contract, missing, why=""):
+        """Offres trouvées par la recherche web, mises en forme par le code (pas de modèle, rien d'inventé)."""
         results = search_jobs_web(keywords, city, contract)
         self._log(f"[Emploi] recherche web « {keywords or 'toutes'} » · {city} → {len(results)} résultat(s)")
-        what = (f" pour « {keywords} »" if keywords else "") + (f" en {contract}" if contract else "")
-        note = f"\n(Je n'ai pas reconnu la ville « {missing} » : j'ai cherché autour de {city}.)" if missing else ""
-        head = (("API France Travail indisponible : voici les résultats de la recherche web" if api_down else "Résultats de la recherche web")
+        what = (f" pour « {keywords} »" if keywords else "") + (f" en {contract_label(contract)}" if contract else "")
+        note = f"\n(Je n'ai pas reconnu la ville « {missing} » : j'ai cherché à {city}.)" if missing else ""
+        head = ((f"{why} : voici les résultats de la recherche web" if why else "Résultats de la recherche web")
                 + " (liens vers des sites d'emploi, pas forcément des annonces précises).")
         if not results:
             if self.mode == "oral": self._say("Je n'ai trouvé aucune annonce.")

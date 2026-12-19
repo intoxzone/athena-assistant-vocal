@@ -123,14 +123,14 @@ MAIL_MAX = 10                     # nombre maximal de mails lus par boîte (les 
 MAIL_BATCH = 5                    # mails résumés à la fois (contexte limité du modèle)
 MAIL_SNIPPET_CHARS = 500          # début du texte gardé pour chaque mail
 MAIL_TIMEOUT = 15.0               # secondes max pour joindre un serveur de mails
-JOB_SOURCE = "web"                # outil « offres d'emploi » : "web" (recherche SearXNG) ou "api" (API France Travail, si l'accès est ouvert)
-JOB_CITY = "Paris"               # outil « offres d'emploi » (API France Travail) : ville par défaut (affichage)
-JOB_COMMUNE = "75056"             # ... son code INSEE (pas le code postal)
-JOB_RADIUS = 0                    # ... rayon de recherche en km (API seulement) ; 0 = la ville elle-même
+JOB_CITY = "Paris"               # outil « offres d'emploi » : ville par défaut
+JOOBLE_ACTIVE = True              # ... interroger Jooble d'abord si la clé ATHENA_JOOBLE_KEY existe (sinon : recherche web)
+JOOBLE_KEY_ENV = "ATHENA_JOOBLE_KEY"     # ... nom de la variable d'environnement de la clé Jooble (pas un réglage de config.toml)
+JOB_RADIUS = 0                    # ... rayon autour de la ville en km (Jooble : 0, 4, 8, 16, 26, 40 ou 80 ; arrondi au plus proche) ; 0 = la ville et ses voisines
 JOB_MAX = 5                       # ... nombre d'offres affichées
-JOB_TIMEOUT = 15.0                # ... secondes max pour joindre France Travail
+JOB_TIMEOUT = 15.0                # ... secondes max pour joindre Jooble
 JOB_SITES = ["francetravail.fr", "indeed.fr", "indeed.com","hellowork.com", "jobijoba.com", "meteojob.com", "apec.fr", "welcometothejungle.com",
-             "jooble.org", "optioncarriere.com", "cadremploi.fr", "monster.fr", "emploi-territorial.fr"]   # plan B : sites d'emploi mis en premier
+             "jooble.org", "optioncarriere.com", "cadremploi.fr", "monster.fr", "emploi-territorial.fr"]   # recherche web des offres : sites d'emploi mis en premier
 MAIL_APP = "auto"                 # bouton sous un résumé de mails : auto, thunderbird, outlook, emclient, mailbird, web, aucun, ou chemin d'un .exe
 THUNDERBIRD_EXE = ""              # chemin de thunderbird.exe ("" = recherche automatique)
 # --- Routine du matin ([routine] dans config.toml) ---
@@ -343,9 +343,8 @@ _CONFIG_MAP = [
     ("veille", "sources_articles",   "VEILLE_SOURCES",     list,  None),
     ("veille", "qwen_min",           "VEILLE_QWEN_MIN",    float, (1, 20)),
     ("veille", "qwen_taille_max",    "VEILLE_QWEN_MAX",    float, (0.1, 1000)),
-    ("emploi", "source",             "JOB_SOURCE",         str,   None),
     ("emploi", "ville",              "JOB_CITY",           str,   None),
-    ("emploi", "commune_insee",      "JOB_COMMUNE",        str,   None),
+    ("emploi", "jooble",             "JOOBLE_ACTIVE",      bool,  None),
     ("emploi", "rayon_km",           "JOB_RADIUS",         int,   (0, 200)),
     ("emploi", "max_offres",         "JOB_MAX",            int,   (1, 15)),
     ("emploi", "delai",              "JOB_TIMEOUT",        float, (3, 120)),
@@ -378,6 +377,10 @@ def _check(val, typ, bounds):
     return None
 
 
+# Réglages retirés d'Athena : encore présents dans d'anciens config.toml, ils sont ignorés SANS message (pas de « clé inconnue »)
+_OBSOLETE = {("emploi", "source"), ("emploi", "commune_insee")}        # API France Travail (fermée aux particuliers), retirée le 19/12/2026
+
+
 def _load_config():
     """Lit config.toml et remplace les valeurs par défaut ci-dessus.
     Un problème (fichier absent ou illisible, réglage invalide) n'arrête jamais Athena :
@@ -403,7 +406,7 @@ def _load_config():
             continue
         for key in content:
             if section == "mails" and key == "comptes": continue      # sous-tableaux [mails.comptes.N], lus plus bas
-            if key not in known[section]:
+            if key not in known[section] and (section, key) not in _OBSOLETE:
                 print(f"[Config] [{section}] clé inconnue ignorée : {key}")
 
     changed = 0

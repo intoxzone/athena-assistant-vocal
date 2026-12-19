@@ -24,6 +24,7 @@ URL_EXEMPLE = "ton-searxng.exemple.fr"               # adresse fictive de config
 MOTEURS_DEFAUT = ["google cse", "bing"]
 LIEN_BRAVE = "https://api-dashboard.search.brave.com"
 LIEN_TAVILY = "https://app.tavily.com"
+LIEN_JOOBLE = "https://fr.jooble.org/api/about"
 
 engine = None                                        # moteur d'Athena, chargé par main() (il prend quelques secondes)
 
@@ -237,6 +238,14 @@ def tester_tavily(cle):
     return "ok", f"clé acceptée ({utilises} / {plafond} crédits utilisés)" if plafond else "clé acceptée"
 
 
+def tester_jooble(cle):
+    """(état, explication). Une vraie recherche : coûte 1 des 100 requêtes du jour."""
+    import jooble
+    try: offres = jooble.search(cle, "cariste", "Paris", count=1, timeout=15)
+    except jooble.JoobleError as e: return ("erreur" if e.fatal else "reserve"), str(e)
+    return "ok", "clé acceptée" + (" (offres reçues)" if offres else "")
+
+
 def configurer_searxng(actuel):
     """Réglages de SearXNG : {"url", "utilisateur"} (vides = sans SearXNG). Le mot de passe n'est enregistré que si l'essai est concluant ou accepté."""
     url0 = str(actuel.get("url") or "")
@@ -308,6 +317,9 @@ def configurer_recherche():
     brave = configurer_cle("Brave", "ATHENA_BRAVE_KEY", LIEN_BRAVE + " (« API Keys », pas « Admin keys »)", tester_brave,
                            ["Environ 1 000 recherches gratuites par mois. Brave demande une carte bancaire.", "Vérifier la clé coûte 1 recherche."])
     tavily = configurer_cle("Tavily", "ATHENA_TAVILY_KEY", LIEN_TAVILY, tester_tavily, ["1 000 recherches gratuites par mois, sans carte bancaire."])
+    configurer_cle("Jooble (offres d'emploi)", "ATHENA_JOOBLE_KEY", LIEN_JOOBLE + " (formulaire de demande de clé)", tester_jooble,
+                   ["Facultatif : de vraies annonces pour « cherche des offres d'emploi de cariste ».",
+                    "Gratuit, 100 recherches par jour. Sans clé, Athena cherche les offres sur le web.", "Vérifier la clé coûte 1 recherche."])
     # « mixte » limite SearXNG à quelques moteurs (Brave et Tavily complètent) : s'il est seul, « auto » lui laisse tous les siens
     force = str(actuel.get("fournisseur") or "").strip().lower()
     if {"brave": brave, "tavily": tavily, "searxng": searx}.get(force): info(f"Réglage fournisseur = \"{force}\" gardé (tu l'as choisi dans config.toml).")
