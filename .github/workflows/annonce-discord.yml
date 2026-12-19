@@ -1,17 +1,21 @@
-# Annonce automatique des nouvelles versions d'Athena sur Discord.
+# Annonce automatique des nouvelles versions d'Athena sur Discord et Mastodon.
 #
 # Quand une version (Release) est publiee sur GitHub, ce fichier poste un message
-# en francais dans un salon Discord : titre, lien de la version, lien du ZIP et
-# debut de la description.
+# en francais :
+#   - Discord : titre, debut de la description, liens de la version et du ZIP ;
+#   - Mastodon : un message court (titre, liens, mots-cles).
 #
-# Reglage (une seule fois) : l'adresse du webhook Discord est un SECRET du depot
-# nomme DISCORD_WEBHOOK (Settings > Secrets and variables > Actions).
-# Sans ce secret, rien n'est envoye et le travail se termine sans erreur.
+# Reglages (une seule fois), dans Settings > Secrets and variables > Actions :
+#   DISCORD_WEBHOOK   adresse du webhook Discord (sans /github a la fin)
+#   MASTODON_INSTANCE adresse de ton instance, par exemple https://mastodon.social
+#   MASTODON_TOKEN    jeton d'une application Mastodon avec le droit write:statuses
+# Un service sans ses secrets est simplement saute, sans erreur.
 #
-# Essai sans creer de version : onglet Actions > « Annonce Discord » > Run workflow
-# (le message reprend la derniere version et commence par « [Essai] »).
+# Essai sans creer de version : onglet Actions > « Annonce des versions » > Run workflow.
+# Le message reprend la derniere version et commence par « [Essai] » ; sur Mastodon
+# l'essai est publie en message DIRECT (visible par toi seul), jamais en public.
 
-name: Annonce Discord
+name: Annonce des versions
 
 on:
   release:
@@ -26,11 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Poster le message sur Discord
+      - name: Poster les messages
         env:
           # Tout passe par des variables : jamais de ${{ }} dans le script
           # (un titre de version ne peut donc pas injecter de commande).
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
+          MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
           EVENEMENT: ${{ github.event_name }}
           DEPOT: ${{ github.repository }}
           JETON: ${{ github.token }}
@@ -41,16 +47,18 @@ jobs:
           PREVERSION: ${{ github.event.release.prerelease }}
         run: |
           python3 - <<'FIN'
-          import json, os, sys, urllib.request
-
-          webhook = os.environ.get("WEBHOOK", "").strip()
-          if not webhook:
-              print("Secret DISCORD_WEBHOOK absent : aucun message envoye.")
-              sys.exit(0)
+          import json, os, sys, urllib.error, urllib.parse, urllib.request
 
           depot = os.environ["DEPOT"]
           essai = os.environ.get("EVENEMENT") == "workflow_dispatch"
-          agent = "Athena-annonce-discord (GitHub Actions)"
+          agent = "Athena-annonce (GitHub Actions)"
+
+          webhook = os.environ.get("WEBHOOK", "").strip()
+          instance = os.environ.get("MASTODON_INSTANCE", "").strip().rstrip("/")
+          jeton_masto = os.environ.get("MASTODON_TOKEN", "").strip()
+          if not webhook and not (instance and jeton_masto):
+              print("Aucun secret defini (DISCORD_WEBHOOK, MASTODON_INSTANCE + MASTODON_TOKEN) : rien a envoyer.")
+              sys.exit(0)
 
           if essai:
               # Derniere version publiee (les preversions comprises).
@@ -79,33 +87,73 @@ jobs:
           texte = texte.replace("\r\n", "\n").strip()
           if len(texte) > 3500:
               texte = texte[:3500].rsplit("\n", 1)[0] + "\n…"
-
           debut = "[Essai] " if essai else ""
           genre = "préversion (bêta)" if preversion else "version"
-          message = {
-              "username": "Athena",
-              "content": f"{debut}🎉 Nouvelle {genre} d'Athena : **{nom}**",
-              "embeds": [{
-                  "title": nom[:256],
-                  "url": lien,
-                  "description": (texte + "\n\n" if texte else "")
-                                 + f"📦 [Télécharger le ZIP]({zip_url}) · 📝 [Voir la version]({lien})",
-                  "color": 0xF55A0D,
-              }],
-              # Personne n'est notifie, meme si la description contient @everyone.
-              "allowed_mentions": {"parse": []},
-          }
-          req = urllib.request.Request(
-              webhook, data=json.dumps(message).encode("utf-8"), method="POST",
-              headers={"Content-Type": "application/json", "User-Agent": agent})
-          try:
-              with urllib.request.urlopen(req, timeout=20) as r:
-                  print(f"Message envoye a Discord (HTTP {r.status}).")
-          except urllib.error.HTTPError as e:
-              # Jamais l'adresse du webhook dans le journal : seulement le code.
-              print(f"Discord a refuse le message (HTTP {e.code}).")
-              sys.exit(1)
-          except Exception as e:
-              print(f"Discord injoignable ({type(e).__name__}).")
-              sys.exit(1)
+
+          def envoyer(service, req):
+              # Jamais l'adresse du webhook ni le jeton dans le journal : seulement le code.
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      print(f"{service} : message envoye (HTTP {r.status}).")
+                      return True
+              except urllib.error.HTTPError as e:
+                  print(f"{service} a refuse le message (HTTP {e.code}).")
+              except Exception as e:
+                  print(f"{service} injoignable ({type(e).__name__}).")
+              return False
+
+          echecs = 0
+
+          # ---------- Discord
+          if webhook:
+              message = {
+                  "username": "Athena",
+                  "content": f"{debut}🎉 Nouvelle {genre} d'Athena : **{nom}**",
+                  "embeds": [{
+                      "title": nom[:256],
+                      "url": lien,
+                      "description": (texte + "\n\n" if texte else "")
+                                     + f"📦 [Télécharger le ZIP]({zip_url}) · 📝 [Voir la version]({lien})",
+                      "color": 0xF55A0D,
+                  }],
+                  # Personne n'est notifie, meme si la description contient @everyone.
+                  "allowed_mentions": {"parse": []},
+              }
+              req = urllib.request.Request(
+                  webhook, data=json.dumps(message).encode("utf-8"), method="POST",
+                  headers={"Content-Type": "application/json", "User-Agent": agent})
+              echecs += not envoyer("Discord", req)
+          else:
+              print("Discord : secret DISCORD_WEBHOOK absent, saute.")
+
+          # ---------- Mastodon
+          if instance and jeton_masto:
+              if not instance.startswith("https://"):
+                  print("Mastodon : MASTODON_INSTANCE doit commencer par https:// (saute).")
+                  echecs += 1
+              else:
+                  statut = (f"{debut}🎉 Nouvelle {genre} d'Athena : {nom}\n\n"
+                            "Assistant vocal local pour Windows, en français : Ollama, Whisper et Kokoro, "
+                            "sans cloud obligatoire.\n\n"
+                            f"📝 Notes de version : {lien}\n"
+                            f"📦 ZIP : {zip_url}\n\n"
+                            "#IA #LLM #OpenSource #Ollama")
+                  donnees = urllib.parse.urlencode({
+                      "status": statut[:490],
+                      # L'essai reste prive (visible par toi seul) ; une vraie version est publique.
+                      "visibility": "direct" if essai else "public",
+                      "language": "fr",
+                  }).encode("utf-8")
+                  req = urllib.request.Request(
+                      instance + "/api/v1/statuses", data=donnees, method="POST",
+                      headers={"Authorization": "Bearer " + jeton_masto,
+                               "Content-Type": "application/x-www-form-urlencoded",
+                               # Evite un double message si GitHub relance l'envoi.
+                               "Idempotency-Key": f"athena-{etiquette}-{'essai' if essai else 'version'}",
+                               "User-Agent": agent})
+                  echecs += not envoyer("Mastodon", req)
+          else:
+              print("Mastodon : secrets MASTODON_INSTANCE et MASTODON_TOKEN absents, saute.")
+
+          sys.exit(1 if echecs else 0)
           FIN

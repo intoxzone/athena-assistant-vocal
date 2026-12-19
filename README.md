@@ -92,8 +92,11 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
 - ✉️ **Mails (lecture seule)** — « résume mes mails » (le résumé n'est jamais lu à voix haute, seul le nombre de non lus l'est), puis un bouton ouvre ta messagerie (Thunderbird, Outlook, eM Client, Mailbird ou ton navigateur).
 - 📅 **Agenda Google (lecture seule)** — « j'ai quoi de prévu demain ? »
-- 💼 **Offres d'emploi** — « cherche des offres d'emploi de cariste » (vraies annonces avec l'API gratuite Jooble si tu as une clé, sinon recherche web).
+- 💼 **Offres d'emploi** — « cherche des offres d'emploi de cariste » : vraies annonces avec l'API gratuite Jooble si tu as une clé, sinon par ta recherche web (qui demande elle aussi une clé ou un SearXNG).
 - 🤖 **News IA** — les nouveaux modèles qui tiennent sur ta carte graphique, et des articles en français.
+
+> [!NOTE]
+> **Sans aucune clé**, Athena sait déjà discuter, à l'écrit comme à l'oral, gérer minuteurs et rappels, donner la météo, calculer, convertir, répondre sur tes documents et faire des exposés d'après Wikipédia. **La recherche web, les actualités et les offres d'emploi** demandent une clé (Tavily est gratuit sans carte bancaire), **les mails** ton mot de passe, **l'agenda** des identifiants Google. Le bouton « Aides » explique tout pas à pas.
 
 > [!TIP]
 > **Pourquoi c'est le code qui déclenche les outils, et pas le modèle ?** Un petit modèle local appelle mal les outils. Et un texte piégé dans un mail ou une page web ne peut pas lui donner d'ordres.
@@ -350,7 +353,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - **La recherche web demande un fournisseur** : une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique), ou une clé Tavily. Sans aucun des trois, Athena répond sans chercher. Avec Brave en direct, tes questions partent chez Brave (et chez Tavily si le secours s'en mêle) ; tu n'as ni Bing ni Google, seulement Brave, avec Tavily en secours. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
 - Un modèle de 9 milliards de paramètres reste faillible : il peut se tromper ou inventer. Une consigne d'honnêteté, les sources affichées, les exposés rédigés d'après Wikipédia et la mention « réponse de mémoire, non vérifiée » limitent le problème sans le supprimer.
 - Le mot « stop » n'est pas entendu pendant qu'Athena parle dans des haut-parleurs (sa propre voix le couvre) ; il l'est entre deux phrases, et le bouton Stop marche toujours.
-- Offres d'emploi : Jooble permet 100 recherches par jour avec une clé gratuite, qui doit venir du site français (fr.jooble.org). Au-delà, ou sans clé, Athena cherche les offres sur le web : ce sont alors des liens vers des sites d'emploi, pas toujours des annonces précises. L'API France Travail n'est plus ouverte aux particuliers.
+- Offres d'emploi : Jooble permet 100 recherches par jour avec une clé gratuite, qui doit venir du site français (fr.jooble.org). Au-delà, ou sans clé, Athena cherche les offres par ta recherche web, si tu en as une : ce sont alors des liens vers des sites d'emploi, pas toujours des annonces précises. L'API France Travail n'est plus ouverte aux particuliers.
 - Whisper `small` se trompe parfois sur les noms propres et sur certains mots (« rappel » devient « appel ») ; l'option `amorce` de la configuration aide à l'orienter, et le code rattrape les erreurs les plus courantes pour les minuteurs et les rappels.
 - Documents : les PDF scannés ne sont pas lus (pas de reconnaissance de texte) ; les images, graphiques, commentaires et formules Excel sont ignorés. Un résumé de gros document peut durer plusieurs minutes (le bouton Stop l'interrompt).
 
