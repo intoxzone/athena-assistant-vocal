@@ -27,7 +27,7 @@ Le but : un assistant utile au quotidien **qui garde tes données chez toi**. Le
 
 ## 🖼 Aperçu
 
-Une interface sombre et sobre : l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et les menus « Routines » et « Rappels » en haut.
+Une interface sombre et sobre : l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et les menus « Routines » et « Rappels » en haut, le bouton « Aides » en bas à droite.
 
 ![L'écran d'accueil](docs/captures/Athena1.png)
 
@@ -35,16 +35,32 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 <tr>
 <td width="50%" valign="top">
 
-**🔁 Mes routines** — chaque routine a son nom, ses phrases de lancement et ses parties : météo, agenda, mails, actualités de tes sites préférés, rappels…
+**🔁 Menu « Routines »** — tes routines d'un coup d'œil : un clic pour en lancer une, la modifier ou en créer une nouvelle.
 
-![La fenêtre « Mes routines »](docs/captures/Athena2.png)
+![Le menu « Routines »](docs/captures/Athena3.png)
 
 </td>
 <td width="50%" valign="top">
 
+**✏ Mes routines** — chaque routine a son nom, ses phrases de lancement et ses parties : météo, agenda, mails, actualités de tes sites préférés, rappels…
+
+![La fenêtre « Mes routines »](docs/captures/Athena4.png)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
 **⚙ Réglages** — micro et sortie audio, accès aux routines, affichage des compteurs. Le reste se règle dans `config.toml`.
 
-![Le panneau des réglages](docs/captures/Athena3.png)
+![Le panneau des réglages](docs/captures/Athena2.png)
+
+</td>
+<td width="50%" valign="top">
+
+**❓ Aides** — le bouton en bas à droite ouvre une page pas à pas, lisible sans Internet : créer ses clés API (Brave, Tavily, Jooble), ajouter ses mails et son agenda Google, vérifier son installation, demander de l'aide sur GitHub ou Discord.
+
+![La page d'aide](docs/captures/Athena5.png)
 
 </td>
 </tr>
@@ -135,7 +151,7 @@ flowchart LR
 C'est tout. Pour changer d'avis plus tard : **`Configurer.bat`**. Pour tout retirer : **`Desinstaller.bat`**.
 
 > [!TIP]
-> Pour créer tes clés API (recherche web, offres d'emploi) et ajouter tes mots de passe de mails ou ton agenda pas à pas, clique sur le bouton **« Aide débutant »** en bas à droite de la fenêtre d'Athena (la page `app/assets/aide.html`, lisible sans Internet).
+> Pour créer tes clés API (recherche web, offres d'emploi) et ajouter tes mots de passe de mails ou ton agenda pas à pas, clique sur le bouton **« Aides »** en bas à droite de la fenêtre d'Athena (la page `app/assets/aide.html`, lisible sans Internet).
 
 > [!TIP]
 > **Quelque chose ne marche pas ?** Double-clique sur **`Diagnostic.bat`**. Il vérifie l'installation (carte graphique, modèles, Ollama, micro, configuration…), dit quoi faire pour chaque problème et prépare un rapport, `diagnostic.txt`, à coller dans un signalement. Il ne change rien sur ton PC, et le rapport ne contient ni clé, ni mot de passe, ni adresse.

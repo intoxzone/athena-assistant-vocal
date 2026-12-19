@@ -24,7 +24,8 @@ import routines as routines_mod
 from qtkit import *          # palette, icônes, Box, Clickable, Text…  (voir qtkit.py)
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-HELP_PAGE = os.path.join(ASSETS_DIR, "aide.html")          # page « Aide débutant » (clés API, mots de passe), ouverte dans le navigateur
+HELP_PAGE = os.path.join(ASSETS_DIR, "aide.html")          # page d'aide (clés API, mots de passe), ouverte dans le navigateur
+HELP_BORDER = "#5900FF41"                                  # liseré du bouton « Aides » : vert « Matrix » (#00FF41) à 35 % d'opacité, très léger
 CONTENT_W = 860          # largeur maximale de la colonne de conversation (elle se réduit si la fenêtre est étroite)
 SIDEBAR_W = 280          # largeur de la barre latérale des discussions
 DEFAULT_KEY = "__defaut__"
@@ -357,12 +358,12 @@ class AthenaWindow(QMainWindow):
         self.hint = Text("", 13, TEXT_2, align=Qt.AlignCenter); fl.addWidget(self.hint)
         rl.addWidget(footer)
 
-        # ---------- bouton « Aide débutant », en bas à droite (placé par apply_layout ; créé avant les calques : ils passent par-dessus)
-        self.help_btn = Clickable(bg=SURFACE, border=BORDER, radius=16); self.help_btn.setParent(root)
-        self.help_btn.setToolTip("Aide débutant : créer et ajouter tes clés API et tes mots de passe (page qui s'ouvre dans ton navigateur)")
+        # ---------- bouton « Aides », en bas à droite (placé par apply_layout ; créé avant les calques : ils passent par-dessus)
+        self.help_btn = Clickable(bg=SURFACE, border=HELP_BORDER, radius=16); self.help_btn.setParent(root)
+        self.help_btn.setToolTip("Aides : créer et ajouter tes clés API et tes mots de passe (page qui s'ouvre dans ton navigateur)")
         hlay(self.help_btn, (10, 6, 12, 6), 6)
         self.help_btn.layout().addWidget(Icon("help_outline", 18, ACCENT))
-        self.help_label = Text("Aide débutant", 13, TEXT_2, 500); self.help_btn.layout().addWidget(self.help_label)
+        self.help_label = Text("Aides", 13, TEXT_2, 500); self.help_btn.layout().addWidget(self.help_label)
         self.help_btn.clicked.connect(self.open_help)
 
         # ---------- calques : glisser-déposer, réglages, fenêtre Audio
@@ -1443,7 +1444,7 @@ class AthenaWindow(QMainWindow):
         QTimer.singleShot(0, self.place_help_button)        # une 2e fois quand Qt a fini de placer la barre de saisie
 
     def place_help_button(self):
-        """« Aide débutant » en bas à droite, sur la ligne du texte d'aide, sous la barre de saisie (jamais par-dessus) ;
+        """« Aides » en bas à droite, sur la ligne du texte d'aide, sous la barre de saisie (jamais par-dessus) ;
         seulement l'icône s'il toucherait ce texte (fenêtre étroite)."""
         r = self.root.rect()
         x0 = SIDEBAR_W + 1 if self.sidebar_open else 0
