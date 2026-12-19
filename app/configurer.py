@@ -410,10 +410,11 @@ def adresse_web(saisie):
 
 def nom_messagerie(choix):
     """Ce que le bouton ouvrira avec ce réglage, en clair."""
-    ancien = engine.MAIL_APP
-    engine.MAIL_APP = choix
+    reglages = engine.config                          # le réglage est lu dans config.py par mails.mail_targets
+    ancien = reglages.MAIL_APP
+    reglages.MAIL_APP = choix
     try: cibles = engine.mail_targets()
-    finally: engine.MAIL_APP = ancien
+    finally: reglages.MAIL_APP = ancien
     if not cibles: return "aucun bouton"
     if cibles[0]["kind"] == "web": return "navigateur (" + ", ".join(c["name"] for c in cibles) + ")"
     return cibles[0]["name"]

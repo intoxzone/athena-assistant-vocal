@@ -43,13 +43,21 @@ def isole(tmp_path, monkeypatch):
     """Chaque test a ses propres fichiers vides et ne voit aucun secret."""
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()):
-        import engine, routines, reminders, history, usage, veille, agenda
+        import engine, routines, reminders, history, usage, veille, agenda, config, recherche
     for nom in [k for k in os.environ if k.startswith("ATHENA_") and k != "ATHENA_CONFIG"]:
         monkeypatch.delenv(nom)
-    monkeypatch.setattr(engine, "get_secret", lambda name, default=None: os.environ.get(name) or default)
+    lire = lambda name, default=None: os.environ.get(name) or default      # jamais le registre Windows (tes vraies clés)
+    monkeypatch.setattr(config, "get_secret", lire)                       # utilisé par recherche.py
+    monkeypatch.setattr(engine, "get_secret", lire)
     monkeypatch.setattr(engine, "ensure_ollama", lambda *a, **k: False)
     monkeypatch.setattr(engine, "PREFS_PATH", str(tmp_path / "prefs.json"))
-    monkeypatch.setattr(engine, "_usage", None)
+    monkeypatch.setattr(recherche, "_usage", None)                        # compteur Brave : recréé dans le dossier temporaire
+    # état de la recherche remis à neuf (pauses, crédits, chiffre officiel de Brave, avertissements de l'interface)
+    monkeypatch.setattr(recherche, "_tavily", {"off_until": 0.0, "used": None, "limit": None, "checked": 0.0, "error": ""})
+    monkeypatch.setattr(recherche, "_brave", {"off_until": 0.0, "error": ""})
+    monkeypatch.setattr(recherche, "_official", {"used": None, "month": None})
+    monkeypatch.setattr(recherche, "_TAVILY_NOTIFY", None)
+    monkeypatch.setattr(recherche, "_USAGE_NOTIFY", None)
     monkeypatch.setattr(routines, "PATH", str(tmp_path / "routines.json"))
     monkeypatch.setattr(reminders, "REMINDERS_PATH", str(tmp_path / "reminders.json"))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))

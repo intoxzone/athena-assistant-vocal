@@ -351,6 +351,10 @@ Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'inté
 |---|---|
 | `ui_qt.py`, `qtkit.py` | interface PySide6 (fenêtre, widgets maison) |
 | `engine.py` | moteur : écoute, transcription, modèle, voix, outils |
+| `config.py` | réglages : valeurs par défaut et lecture de `config.toml` |
+| `audio.py` | micros et sorties, mot de réveil (Vosk), voix (Kokoro), transcription (Whisper), détection de la parole (Silero), carillons |
+| `recherche.py` | recherche web : Brave, Tavily, SearXNG, mode mixte, compteurs et quotas, nettoyage des résultats |
+| `mails.py` | mails non lus en lecture seule (IMAP), capsules, bouton « Ouvrir ma messagerie » |
 | `agenda.py`, `connecter_agenda.py` | Google Agenda (OAuth, lecture seule) |
 | `veille.py` | « News IA » |
 | `history.py` | historique des discussions |

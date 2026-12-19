@@ -1728,6 +1728,10 @@ class AthenaWindow(QMainWindow):
 
 
 def main():
+    import faulthandler
+    if not faulthandler.is_enabled() and sys.__stderr__ is not None:    # lancé avec la console (Athena-console.bat) : plantage d'une bibliothèque en C affiché
+        try: faulthandler.enable(file=sys.__stderr__, all_threads=True)
+        except (ValueError, OSError, AttributeError): pass
     import logs
     logs.install()                       # l'heure en début de chaque ligne de la console
     app = QApplication.instance() or QApplication(sys.argv)

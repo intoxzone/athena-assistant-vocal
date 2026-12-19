@@ -33,6 +33,8 @@ try:
         os.replace(LOG, LOG + ".old")
     sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
     print(f"\n===== Lancement d'Athena : {datetime.datetime.now():%d/%m/%Y %H:%M:%S} =====")
+    import faulthandler                  # si une bibliothèque en C plante (carte son, Qt…), Python écrit au moins où dans athena.log
+    faulthandler.enable(file=sys.stderr, all_threads=True)
 except OSError:
     pass
 
