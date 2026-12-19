@@ -11,6 +11,7 @@ import ipaddress
 import re
 import socket
 import time
+import warnings
 from urllib.parse import quote, urljoin, urlparse
 
 import requests
@@ -74,7 +75,11 @@ def fetch_page(url):
     """Télécharge une page (limites de durée et de taille) et en extrait le texte principal avec trafilatura.
     Retourne {"url", "title", "text", "truncated"}. Lève PageError avec un message en français."""
     try:
-        import trafilatura
+        with warnings.catch_warnings():
+            # trafilatura essaie le support des proxys SOCKS d'urllib3 (PySocks absent) : avertissement sans effet,
+            # Athena télécharge les pages elle-même avec requests.
+            warnings.filterwarnings("ignore", message="SOCKS support in urllib3")
+            import trafilatura
     except ImportError:
         raise PageError("le module trafilatura n'est pas installé (pip install trafilatura)")
     headers = {"User-Agent": "Mozilla/5.0 (compatible; AthenaAssistant/1.0)", "Accept": "text/html,text/plain;q=0.9",
