@@ -790,7 +790,7 @@ def clean_for_tts(text):
 # =====================================================================================
 #  ÉTAPE 3 : configuration (config.toml)
 # =====================================================================================
-CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.toml")
+CONFIG_PATH = os.environ.get("ATHENA_CONFIG") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.toml")   # ATHENA_CONFIG : autre fichier (les tests s'en servent pour ne pas lire le tien)
 
 # (section du fichier, clé, constante remplacée, type attendu, (min, max) pour les nombres)
 _CONFIG_MAP = [

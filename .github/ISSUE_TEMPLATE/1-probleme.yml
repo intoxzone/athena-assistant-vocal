@@ -9,6 +9,8 @@ body:
         Merci de prendre le temps de le signaler ! Pas besoin d'être développeur : réponds à ce que tu sais, laisse le reste.
 
         **Attention, cette page est publique.** Ne colle jamais un mot de passe ou une clé (Brave, Tavily, mails...).
+
+        **Le plus simple :** double-clique sur `Diagnostic.bat` (dans le dossier d'Athena, à côté de `Installer.bat`) et colle le rapport qu'il ouvre dans la case « Rapport de diagnostic » plus bas. Tu peux alors sauter les questions sur ton PC.
   - type: dropdown
     id: quand
     attributes:
@@ -39,8 +41,6 @@ body:
       label: Carte graphique et sa mémoire
       description: "Gestionnaire des tâches (Ctrl+Maj+Échap) > Performance > GPU : le nom est en haut à droite, la mémoire à côté de « Mémoire GPU dédiée »."
       placeholder: "NVIDIA RTX 3060, 12 Go (ou : pas de carte graphique)"
-    validations:
-      required: true
   - type: input
     id: pc
     attributes:
@@ -54,6 +54,13 @@ body:
         - qwen3.5:9b (celui installé par défaut)
         - Un autre modèle (précise-le plus haut)
         - Je ne sais pas
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Rapport de diagnostic
+      description: |
+        Le contenu de `diagnostic.txt`, créé par `Diagnostic.bat`. Il ne contient ni clé, ni mot de passe, ni adresse, mais **relis-le quand même avant d'envoyer**, surtout les lignes du journal à la fin.
+      render: text
   - type: textarea
     id: messages
     attributes:

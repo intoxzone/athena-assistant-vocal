@@ -76,7 +76,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
 - ✉️ **Mails (lecture seule)** — « résume mes mails » (le résumé n'est jamais lu à voix haute, seul le nombre de non lus l'est), puis un bouton ouvre ta messagerie (Thunderbird, Outlook, eM Client, Mailbird ou ton navigateur).
 - 📅 **Agenda Google (lecture seule)** — « j'ai quoi de prévu demain ? »
-- 💼 **Offres d'emploi** — « cherche des offres de cariste » (recherche web, ou API France Travail si tu y as accès).
+- 💼 **Offres d'emploi** — « cherche des offres d'emploi de cariste » (recherche web, ou API France Travail si tu y as accès).
 - 🤖 **News IA** — les nouveaux modèles qui tiennent sur ta carte graphique, et des articles en français.
 
 > [!TIP]
@@ -134,6 +134,9 @@ flowchart LR
 
 C'est tout. Pour changer d'avis plus tard : **`Configurer.bat`**. Pour tout retirer : **`Desinstaller.bat`**.
 
+> [!TIP]
+> **Quelque chose ne marche pas ?** Double-clique sur **`Diagnostic.bat`**. Il vérifie l'installation (carte graphique, modèles, Ollama, micro, configuration…), dit quoi faire pour chaque problème et prépare un rapport, `diagnostic.txt`, à coller dans un signalement. Il ne change rien sur ton PC, et le rapport ne contient ni clé, ni mot de passe, ni adresse.
+
 <details>
 <summary><b>📁 Ce que contient le dossier</b></summary>
 
@@ -142,6 +145,7 @@ Athena/               ← ce dépôt (nom libre)
 ├─ Installer.bat      ← installe tout
 ├─ Configurer.bat     ← règle la recherche web, l'audio et la messagerie
 ├─ Athena.bat         ← lance Athena
+├─ Diagnostic.bat     ← vérifie l'installation et prépare un rapport
 ├─ Desinstaller.bat   ← désinstalle tout
 ├─ app/               ← le code et tes réglages (config.toml)
 │
@@ -333,15 +337,15 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 
 ## 🤝 Tester et donner son avis
 
-Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur.
+Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur. Pour un problème, joins le rapport de **`Diagnostic.bat`** : il donne d'un coup ta carte graphique, ton installation et les dernières erreurs.
 
 > [!CAUTION]
-> Cet onglet est public. Si tu joins un morceau de `athena.log`, relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
+> Cet onglet est public. Si tu joins un morceau de `athena.log`, relis-le avant (le rapport de `Diagnostic.bat`, lui, n'en garde que les lignes d'erreur, nettoyées) : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
 
 <details>
 <summary><b>🗂 Structure du code</b></summary>
 
-À la racine se trouvent les quatre fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
+À la racine se trouvent les cinq fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Diagnostic.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
 
 | Fichier | Rôle |
 |---|---|
@@ -359,6 +363,8 @@ Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'inté
 | `logs.py` | horodatage de la console |
 | `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
 | `desinstaller.ps1` | désinstallateur |
+| `diagnostic.py` | vérification de l'installation et rapport (`Diagnostic.bat`) |
+| `tests/` | tests automatiques, pour les développeurs : `app\Tester.bat` les lance (installe `pytest` au besoin, données inventées, ni réseau ni fichiers personnels) |
 | `configurer.py` | questions de configuration : recherche web, micro, sortie audio et messagerie |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
 | `assets/` | icônes de la fenêtre et police d'icônes |

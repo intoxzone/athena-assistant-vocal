@@ -22,6 +22,9 @@ mail_icon_*.png
 # Journal du lanceur sans console et raccourci (chemins locaux)
 athena.log
 athena.log.old
+
+# Rapport de Diagnostic.bat (à relire avant de le publier)
+diagnostic.txt
 *.lnk
 
 # Autorisation Google Agenda (clé de rafraîchissement : un SECRET, ne jamais versionner)

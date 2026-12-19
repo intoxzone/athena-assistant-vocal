@@ -185,7 +185,7 @@ editeurs = ["Qwen", "mistralai", "google", "meta-llama", "microsoft", "ibm-grani
 sources_articles = ["ActuIA=https://www.actuia.com/feed/", "Next=https://next.ink/feed/", "Korben=https://korben.info/feed", "Numerama=https://www.numerama.com/feed/"]
 
 [emploi]
-# Offres d'emploi (« cherche des offres de cariste », « des annonces de boulot à Lyon en CDI »). API officielle France Travail,
+# Offres d'emploi (« cherche des offres d'emploi de cariste », « des annonces de boulot à Lyon en CDI »). API officielle France Travail,
 # LECTURE SEULE. Clés : variables d'environnement ATHENA_FT_ID et ATHENA_FT_SECRET (jamais dans ce fichier).
 source        = "web"        # "web" : recherche via ton SearXNG (par défaut) | "api" : API France Travail (il faut l'accès + les clés)
 ville         = "Paris"      # ville par défaut (affichage)

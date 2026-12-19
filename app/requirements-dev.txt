@@ -1,0 +1,3 @@
+# Outils de développement seulement : Athena n en a pas besoin pour tourner.
+# Installation : ..\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+pytest>=8.0

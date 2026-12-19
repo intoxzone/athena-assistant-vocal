@@ -150,9 +150,10 @@ $Dossiers = @(Get-Existants $Racine @('venv', 'whisper', 'whisper-cpu', 'kokoro'
 $Donnees  = @(Get-Existants $App @('config.toml', 'config.toml.*', 'prefs.json*', 'history.json*', 'reminders.json*', 'routines.json*', 'usage.json*', 'veille_vue.json*', 'agenda_token.json*'))
 $Code     = @()
 if (-not $Depot) {
-    $Code += Get-Existants $App @('*.py', '*.pyw', '*.ps1', '*.bat', 'requirements.txt', 'config.exemple.toml', '.gitignore', 'assets', '__pycache__', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png', 'Athena.lnk')
-    $Code += Get-Existants (Join-Path $Racine 'docs\captures') @('Athena-*.png')
-    $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat', 'athena.log*')
+    $Code += Get-Existants $App @('*.py', '*.pyw', '*.ps1', '*.bat', 'requirements.txt', 'requirements-dev.txt', 'pytest.ini', 'tests', '.pytest_cache', 'config.exemple.toml', '.gitignore', 'assets', '__pycache__', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png', 'Athena.lnk')
+    $Code += Get-Existants (Join-Path $Racine 'docs\captures') @('Athena*.png')
+    $Code += Get-Existants (Join-Path $Racine 'docs') @('logo.png')
+    $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat', 'Diagnostic.bat', 'diagnostic.txt', 'athena.log*')
     $Lisez = Join-Path $Racine 'README.md'
     if ((Test-Path -LiteralPath $Lisez) -and "$(Get-Content -LiteralPath $Lisez -TotalCount 1)" -match '^\W*Athena\s*$') {      # sinon, ce README n'est pas le nôtre
         $Code += Get-Existants $Racine @('README.md', 'LICENSE', '.gitignore', '.gitattributes', '.github')
