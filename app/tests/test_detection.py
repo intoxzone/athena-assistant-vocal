@@ -8,6 +8,7 @@ import pytest
 import agenda
 import calcul
 import documents
+import emploi
 import meteo
 import veille
 
@@ -63,7 +64,7 @@ def test_offres_emploi_exemple_du_readme(engine):
 
 
 def test_offres_emploi_decoupage(engine, monkeypatch):
-    monkeypatch.setattr(engine, "_lookup_commune", lambda nom: ("69123", "Lyon") if nom.lower() == "lyon" else None)
+    monkeypatch.setattr(emploi, "_lookup_commune", lambda nom: ("69123", "Lyon") if nom.lower() == "lyon" else None)
     assert engine.parse_job_request("cherche des offres de cariste") == ("cariste", None, None, None)
     assert engine.parse_job_request("annonces de boulot à Lyon en CDI") == ("", "CDI", ("69123", "Lyon"), None)
     assert engine.parse_job_request("cherche un job") == ("", None, None, None)

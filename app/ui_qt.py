@@ -24,6 +24,7 @@ import routines as routines_mod
 from qtkit import *          # palette, icônes, Box, Clickable, Text…  (voir qtkit.py)
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+HELP_PAGE = os.path.join(ASSETS_DIR, "aide.html")          # page « Aide débutant » (clés API, mots de passe), ouverte dans le navigateur
 CONTENT_W = 860          # largeur maximale de la colonne de conversation (elle se réduit si la fenêtre est étroite)
 SIDEBAR_W = 280          # largeur de la barre latérale des discussions
 DEFAULT_KEY = "__defaut__"
@@ -355,6 +356,14 @@ class AthenaWindow(QMainWindow):
         fl.addWidget(self.input_bar, 0, Qt.AlignHCenter)
         self.hint = Text("", 13, TEXT_2, align=Qt.AlignCenter); fl.addWidget(self.hint)
         rl.addWidget(footer)
+
+        # ---------- bouton « Aide débutant », en bas à droite (placé par apply_layout ; créé avant les calques : ils passent par-dessus)
+        self.help_btn = Clickable(bg=SURFACE, border=BORDER, radius=16); self.help_btn.setParent(root)
+        self.help_btn.setToolTip("Aide débutant : créer et ajouter tes clés API et tes mots de passe (page qui s'ouvre dans ton navigateur)")
+        hlay(self.help_btn, (10, 6, 12, 6), 6)
+        self.help_btn.layout().addWidget(Icon("help_outline", 18, ACCENT))
+        self.help_label = Text("Aide débutant", 13, TEXT_2, 500); self.help_btn.layout().addWidget(self.help_label)
+        self.help_btn.clicked.connect(self.open_help)
 
         # ---------- calques : glisser-déposer, réglages, fenêtre Audio
         self.drop_overlay = DropOverlay(root)
@@ -1430,6 +1439,33 @@ class AthenaWindow(QMainWindow):
         side = max(24, (avail - cw) // 2)
         self.chat_lay.setContentsMargins(side, 36, side, 24)
         self.input_bar.setFixedWidth(cw); self.pdf_chip.setFixedWidth(cw)
+        self.place_help_button()
+        QTimer.singleShot(0, self.place_help_button)        # une 2e fois quand Qt a fini de placer la barre de saisie
+
+    def place_help_button(self):
+        """« Aide débutant » en bas à droite, sur la ligne du texte d'aide, sous la barre de saisie (jamais par-dessus) ;
+        seulement l'icône s'il toucherait ce texte (fenêtre étroite)."""
+        r = self.root.rect()
+        x0 = SIDEBAR_W + 1 if self.sidebar_open else 0
+        center = (x0 + r.width()) / 2                          # milieu de la colonne de conversation
+        half_hint = self.hint.fontMetrics().horizontalAdvance(self.hint.text() or "Micro allumé · Athena t'écoute et te répond à voix haute") / 2
+        bar_bottom = self.input_bar.mapTo(self.root, QPoint(0, self.input_bar.height())).y()
+        for full in (True, False):
+            self.help_label.setVisible(full); self.help_btn.adjustSize()
+            left = r.width() - self.help_btn.width() - 16
+            if left > center + half_hint + 12: break
+        y = r.height() - self.help_btn.height() - 10
+        if y < bar_bottom + 2:                                  # pas la place sous la barre : à côté, dans la marge de droite
+            y = max(0, bar_bottom - self.help_btn.height())
+        self.help_btn.move(r.width() - self.help_btn.width() - 16, y)
+        self.help_btn.raise_()
+        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
+            ov = getattr(self, name, None)
+            if ov is not None and ov.isVisible(): ov.raise_()                  # un calque ouvert reste au-dessus du bouton
+
+    def open_help(self):
+        if os.path.isfile(HELP_PAGE): QDesktopServices.openUrl(QUrl.fromLocalFile(HELP_PAGE))
+        else: self.flash_hint("La page d'aide est introuvable (assets\\aide.html) : réinstalle Athena ou lis le README.")
 
     def eventFilter(self, obj, ev):
         if obj is self.root and ev.type() == QEvent.Resize:

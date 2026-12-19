@@ -135,6 +135,9 @@ flowchart LR
 C'est tout. Pour changer d'avis plus tard : **`Configurer.bat`**. Pour tout retirer : **`Desinstaller.bat`**.
 
 > [!TIP]
+> Pour créer tes clés API (recherche web, offres d'emploi) et ajouter tes mots de passe de mails ou ton agenda pas à pas, clique sur le bouton **« Aide débutant »** en bas à droite de la fenêtre d'Athena (la page `app/assets/aide.html`, lisible sans Internet).
+
+> [!TIP]
 > **Quelque chose ne marche pas ?** Double-clique sur **`Diagnostic.bat`**. Il vérifie l'installation (carte graphique, modèles, Ollama, micro, configuration…), dit quoi faire pour chaque problème et prépare un rapport, `diagnostic.txt`, à coller dans un signalement. Il ne change rien sur ton PC, et le rapport ne contient ni clé, ni mot de passe, ni adresse.
 
 <details>
@@ -339,6 +342,8 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 
 Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur. Pour un problème, joins le rapport de **`Diagnostic.bat`** : il donne d'un coup ta carte graphique, ton installation et les dernières erreurs.
 
+Pour discuter, poser une petite question ou demander un coup de main en direct, rejoins aussi le **[Discord d'Athena](https://discord.gg/mXRNDkwxaV)**. Les messages y sont lus par tous les membres : n'y colle jamais de clé, de mot de passe ni `athena.log` en entier.
+
 > [!CAUTION]
 > Cet onglet est public. Si tu joins un morceau de `athena.log`, relis-le avant (le rapport de `Diagnostic.bat`, lui, n'en garde que les lignes d'erreur, nettoyées) : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
 
@@ -354,6 +359,8 @@ Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'inté
 | `config.py` | réglages : valeurs par défaut et lecture de `config.toml` |
 | `audio.py` | micros et sorties, mot de réveil (Vosk), voix (Kokoro), transcription (Whisper), détection de la parole (Silero), carillons |
 | `recherche.py` | recherche web : Brave, Tavily, SearXNG, mode mixte, compteurs et quotas, nettoyage des résultats |
+| `pages.py` | lecture d'une page web (garde-fous : adresses publiques seulement, taille et durée limitées) et articles Wikipédia des exposés |
+| `emploi.py` | offres d'emploi : reconnaître la demande (métier, contrat, ville), Jooble ou recherche web, cartes « OFFRES » |
 | `jooble.py` | offres d'emploi par l'API Jooble |
 | `mails.py` | mails non lus en lecture seule (IMAP), capsules, bouton « Ouvrir ma messagerie » |
 | `agenda.py`, `connecter_agenda.py` | Google Agenda (OAuth, lecture seule) |
@@ -372,7 +379,7 @@ Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'inté
 | `tests/` | tests automatiques, pour les développeurs : `app\Tester.bat` les lance (installe `pytest` au besoin, données inventées, ni réseau ni fichiers personnels) |
 | `configurer.py` | questions de configuration : recherche web, micro, sortie audio et messagerie |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
-| `assets/` | icônes de la fenêtre et police d'icônes |
+| `assets/` | icônes de la fenêtre, police d'icônes et page « Aide débutant » (`aide.html`) |
 
 </details>
 

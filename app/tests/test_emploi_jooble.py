@@ -7,6 +7,7 @@ import time
 import pytest
 
 import config
+import emploi
 import jooble
 
 CLE = "cle-de-test-1234-secrete"
@@ -96,9 +97,9 @@ def moteur(engine, monkeypatch):
 
     monkeypatch.setattr(jooble, "search", faux_jooble)
     monkeypatch.setattr(engine, "search_jobs_web", faux_web)
-    monkeypatch.setattr(engine, "_lookup_commune", lambda nom: ("69123", "Lyon") if nom == "lyon" else None)
+    monkeypatch.setattr(emploi, "_lookup_commune", lambda nom: ("69123", "Lyon") if nom == "lyon" else None)
     monkeypatch.setattr(engine, "JOB_CITY", "Paris")
-    monkeypatch.setattr(engine, "JOOBLE_ACTIVE", True)
+    monkeypatch.setattr(config, "JOOBLE_ACTIVE", True)
     return m
 
 
@@ -122,7 +123,7 @@ def test_sans_cle_recherche_web(moteur):
 
 def test_jooble_desactive_dans_la_config(moteur, monkeypatch, engine):
     monkeypatch.setenv("ATHENA_JOOBLE_KEY", CLE)
-    monkeypatch.setattr(engine, "JOOBLE_ACTIVE", False)
+    monkeypatch.setattr(config, "JOOBLE_ACTIVE", False)
     moteur._job_search("cherche des offres d'emploi de cariste")
     assert [a[0] for a in moteur.appels] == ["web"]
 
@@ -133,7 +134,7 @@ def test_limite_du_jour_puis_pause_jusqu_a_minuit(moteur, monkeypatch, engine):
     texte = moteur._job_search("cherche des offres d'emploi de cariste")
     assert [a[0] for a in moteur.appels] == ["jooble", "web"]
     assert texte.startswith("Jooble indisponible (limite du jour")
-    fin = engine._jooble_pause["until"]
+    fin = emploi._jooble_pause["until"]
     assert fin > time.time() and fin % 86400 == 60, "pause jusqu'à minuit UTC (+ 1 min)"
     moteur.appels.clear()
     moteur._job_search("cherche des offres d'emploi de cariste")
@@ -144,7 +145,7 @@ def test_cle_refusee_pause_24_heures(moteur, monkeypatch, engine):
     monkeypatch.setenv("ATHENA_JOOBLE_KEY", CLE)
     moteur.jooble = jooble.JoobleError("clé Jooble refusée (HTTP 403)", fatal=True)
     moteur._job_search("cherche des offres d'emploi de cariste")
-    assert engine._jooble_pause["until"] - time.time() > 23 * 3600
+    assert emploi._jooble_pause["until"] - time.time() > 23 * 3600
 
 
 def test_aucune_offre_jooble_puis_web(moteur, monkeypatch):
@@ -168,7 +169,8 @@ def test_interim_dit_en_clair(moteur, monkeypatch, engine):
     monkeypatch.setenv("ATHENA_JOOBLE_KEY", CLE)
     moteur._job_search("cherche des offres d'emploi de cariste en interim")
     assert moteur.appels[0][2] == "cariste intérim"
-    assert engine.contract_label("MIS") == "intérim" and engine.contract_matches("MIS", "Intérimaire")
+    assert emploi.contract_label("MIS") == "intérim" and emploi.contract_matches("MIS", "Intérimaire")
+    assert engine.contract_label is emploi.contract_label, "engine redonne les noms d'emploi.py"
 
 
 def test_plus_recentes_d_abord(moteur, monkeypatch):
