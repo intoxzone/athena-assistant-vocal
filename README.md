@@ -1,72 +1,141 @@
-# Athena
+<div align="center">
 
-Assistant vocal **local** pour Windows, en français. Athena écoute (ou lit ce que tu tapes), réfléchit avec un modèle de langage qui tourne **sur ton PC** via [Ollama](https://ollama.com), puis répond à l'écran et à voix haute.
+<img src="docs/logo.png" alt="Logo d'Athena" width="128">
 
-Le but : un assistant utile au quotidien qui garde tes données chez toi. Le modèle, la reconnaissance vocale et la synthèse vocale sont tous locaux ; seules les recherches web, la météo et les services que tu actives (mails, agenda) sortent de ta machine.
+# Athena — assistant vocal local
 
-> Projet personnel, en développement actif, réalisé avec l'aide d'une IA (Claude). Son auteur s'en sert tous les jours, mais il n'a tourné que sur quelques PC (voir « Matériel »). Attends-toi à devoir adapter quelques réglages, et [dis-moi comment ça se passe chez toi](#tester-et-donner-son-avis).
+**Ton assistant vocal en français, qui tourne sur ton PC.**
+Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond à l'écran et à voix haute.
 
-## Aperçu
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB)
+![Modèle](https://img.shields.io/badge/mod%C3%A8le-Qwen%203.5%20via%20Ollama-F55A0D)
+![Local](https://img.shields.io/badge/IA-100%20%25%20locale-2ea44f)
+![Version](https://img.shields.io/badge/version-0.10.0%20b%C3%AAta-F55A0D)
+![Licence](https://img.shields.io/badge/licence-MIT-lightgrey)
 
-Une interface sombre et sobre : le compteur de tokens et l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et les menus « Routines » et « Rappels » en haut.
+[Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
+
+</div>
+
+---
+
+Le but : un assistant utile au quotidien **qui garde tes données chez toi**. Le modèle de langage, la reconnaissance vocale et la synthèse vocale tournent tous en local ; seules les recherches web, la météo et les services que tu actives (mails, agenda) sortent de ta machine.
+
+> [!NOTE]
+> **Projet personnel, en bêta.** Il est développé avec l'aide d'une IA (Claude) et son auteur s'en sert tous les jours, mais il n'a tourné que sur quelques PC (voir [Matériel](#-matériel-et-système)). Attends-toi à adapter quelques réglages, et [dis-moi comment ça se passe chez toi](#-tester-et-donner-son-avis).
+
+## 🖼 Aperçu
+
+Une interface sombre et sobre : l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et les menus « Routines » et « Rappels » en haut.
 
 ![L'écran d'accueil](docs/captures/Athena1.png)
 
-**Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-**Routines.** Dans « Mes routines », chaque routine a son nom, ses phrases de lancement et ses parties, dans l'ordre voulu : météo, agenda, mails, actualités de tes sites préférés, rappels, message à toi… Le menu « Routines », en haut, les lance d'un clic.
+**🔁 Mes routines** — chaque routine a son nom, ses phrases de lancement et ses parties : météo, agenda, mails, actualités de tes sites préférés, rappels…
 
 ![La fenêtre « Mes routines »](docs/captures/Athena2.png)
 
-**Réglages.** Le choix du micro et de la sortie audio, l'accès aux routines et l'affichage des compteurs. Le reste se règle dans `config.toml`.
+</td>
+<td width="50%" valign="top">
+
+**⚙ Réglages** — micro et sortie audio, accès aux routines, affichage des compteurs. Le reste se règle dans `config.toml`.
 
 ![Le panneau des réglages](docs/captures/Athena3.png)
 
-## Ce qu'Athena sait faire
+</td>
+</tr>
+</table>
 
-- **Deux modes** : écrit (clavier, par défaut) et oral (micro). Le micro-interrupteur bascule de l'un à l'autre ; la voix n'est chargée qu'à la première activation du micro.
-- **Réveil par la voix** : dis « Athena », puis ta question. Commandes « stop », « mets-toi en veille », « déconnecte ».
-- **Recherche web** avec sources cliquables sous la réponse (par l'API de **[Brave](https://brave.com/search/api/)** appelée en direct, sans serveur, ou par ta propre instance [SearXNG](https://docs.searxng.org) si tu en as une). Chaque source indique le moteur qui l'a trouvée (« via Brave », ou « via Google », « via Bing » avec SearXNG). Avec `fournisseur = "mixte"`, Brave, Tavily et ton SearXNG sont interrogés en même temps et les sources alternent : une de chacun. Les encarts « Brave » et « Tavily », en haut, affichent la consommation du mois : orange vers 900 (réglable), puis rouge quand Athena met ce fournisseur en pause, un peu avant la limite, et continue avec les autres. Avec une clé d'administration Brave, le chiffre vient de Brave lui-même et compte aussi les autres usages de ta clé. Une recherche de secours, **[Tavily](https://tavily.com)** (facultative, quota gratuit), prend le relais quand Brave est en pause, bloqué ou en panne.
-- **Lecture d'une page web** : colle un lien ou clique sur « Lire » sous une source, Athena résume la page.
-- **Lecture automatique des sources** : après une recherche, « résume tout » ou « lis les 2 premiers articles » lit les premières sources et en fait un court résumé, avec le numéro de chaque source.
-- **Documents joints** : PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), OpenDocument (`.odt`) et fichiers texte (`.txt`, `.md`, `.csv`…). **Glisse le fichier dans la fenêtre**, clique sur le trombone, ou colle-le (Ctrl+V d'un fichier copié, ou son chemin), puis demande un résumé ou pose une question : « résume le document », « résume la page 3 », « quel est le budget ? ». Athena ne donne au modèle que les passages utiles, cite la page ou la partie, et le contenu reste sur ton PC. Les PDF scannés (images) ne sont pas lus.
-- **Exposés et biographies d'après Wikipédia** : « fais-moi un exposé sur Charlemagne », « qui est Marie Curie ? », « parle-moi de la photosynthèse ». Athena lit l'article et rédige **uniquement d'après ce texte** au lieu de répondre de mémoire (un petit modèle invente facilement sur les sujets de connaissance). « Développe » ou « en 50 lignes » juste après reprend le même article.
-- **Mention « réponse de mémoire, non vérifiée »** sous les réponses de connaissance faites sans recherche, pour savoir quand se méfier.
-- **Minuteurs, rappels et réveils** : « minuteur de 10 minutes », « rappelle-moi dans une heure d'appeler Paul », « rappelle-moi dans 2 jours de… », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 », « quels sont mes rappels ? », « annule le minuteur », « supprime le premier rappel ». Le menu « Rappels » permet aussi de les modifier ou de les supprimer. Tout est local ; quand un rappel sonne : carillon doux, message à l'écran, fenêtre passée devant et voix si le micro est allumé (Athena doit être ouverte).
-- **Météo à la demande** : « quel temps demain à Lyon ? », « va-t-il pleuvoir ce week-end ? », « faut-il un parapluie ce soir ? » (Open-Meteo). C'est le code qui écrit la réponse, sans modèle donc sans invention.
-- **Calculs, conversions et devises exacts** : « combien font 17 % de 240 ? », « 5 miles en km », « 80 dollars en euros » (taux de la Banque centrale européenne), TVA et réductions. Fait par le code : un petit modèle calcule mal.
-- **Mails (lecture seule)** : « résume mes mails ». Le résumé n'est jamais lu à voix haute, seul le nombre de mails non lus l'est. Un bouton ouvre ensuite ta messagerie : Thunderbird, Outlook, eM Client, Mailbird, un autre logiciel ou ta boîte dans le navigateur (réglage `messagerie`, ou `Configurer.bat`).
-- **Agenda Google (lecture seule)** : « j'ai quoi de prévu demain ? ».
-- **Offres d'emploi** : « cherche des offres de cariste » (recherche web, ou API France Travail si tu y as accès).
-- **Routines** : « routine du matin » enchaîne météo ([Open-Meteo](https://open-meteo.com)), agenda, mails, offres d'emploi et actualités. La pastille **Routines**, en haut de la fenêtre, les liste : lance-les ou modifie-les d'un clic. Dans **Mes routines** (depuis la pastille ou ⚙), crée les tiennes (« routine du soir »…) : leurs phrases, l'ordre des parties, tes propres sujets d'actualité (éventuellement limités à tes sites préférés, avec un résumé court, normal ou long), la météo d'une autre ville, tes rappels du jour, les News IA ou un message à toi.
-- **News IA** : repère les nouveaux modèles de langage qui tiennent sur ta carte graphique et des articles en français. Dis « donne-moi les news IA », ou ajoute-les à une routine.
-- **Historique des discussions** dans une barre latérale (3 jours de conservation, discussions épinglables).
+## ✨ Ce qu'Athena sait faire
 
-Les outils (mails, agenda, emploi, pages web, documents, routine) sont déclenchés **par le code**, pas par le modèle : un petit modèle local appelle mal les outils, et ça évite qu'un texte piégé dans un mail ou une page lui donne des ordres.
+### 🎙 Parler avec elle
 
-## Ce qui tourne en local
+- 🗣 **Deux modes** — écrit (clavier, par défaut) et oral (micro), basculés par le micro-interrupteur. La voix n'est chargée qu'à la première activation du micro.
+- 👋 **Réveil par la voix** — dis « Athena », puis ta question. Commandes « stop », « mets-toi en veille », « déconnecte ».
+- 🕘 **Historique des discussions** — dans une barre latérale, 3 jours de conservation, discussions épinglables.
+
+### 🔎 Chercher et lire
+
+- 🌐 **Recherche web avec sources** — par l'API de [Brave](https://brave.com/search/api/) en direct, ou ta propre instance [SearXNG](https://docs.searxng.org). Chaque source indique le moteur qui l'a trouvée. En mode `mixte`, Brave, [Tavily](https://tavily.com) et SearXNG sont interrogés ensemble et les sources alternent. Tavily (facultatif, quota gratuit) prend aussi le relais quand Brave est en pause ou en panne.
+- 📊 **Quotas sous contrôle** — les encarts « Brave » et « Tavily » affichent la consommation du mois : orange vers 900, rouge quand Athena met ce fournisseur en pause, un peu avant la limite, et continue avec les autres.
+- 📄 **Lecture d'une page web** — colle un lien ou clique sur « Lire » sous une source.
+- 📚 **Lecture automatique des sources** — après une recherche, « résume tout » ou « lis les 2 premiers articles ».
+- 📎 **Documents joints** — PDF, Word, Excel, PowerPoint, OpenDocument, texte. **Glisse le fichier dans la fenêtre**, clique sur le trombone ou colle-le (Ctrl+V), puis « résume le document », « résume la page 3 » ou « quel est le budget ? ». Athena cite la page, et le contenu reste sur ton PC. Les PDF scannés (images) ne sont pas lus.
+- 🏛 **Exposés d'après Wikipédia** — « fais-moi un exposé sur Charlemagne », « qui est Marie Curie ? ». Athena rédige **uniquement d'après l'article**, au lieu de répondre de mémoire. « Développe » juste après reprend le même article.
+- ℹ️ **Mention « réponse de mémoire, non vérifiée »** sous les réponses faites sans recherche, pour savoir quand se méfier.
+
+### 🗓 Au quotidien
+
+- 🔁 **Routines** — « routine du matin » enchaîne météo, agenda, mails, offres d'emploi et actualités. Crée les tiennes dans **Mes routines** : phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long.
+- ⏰ **Minuteurs, rappels et réveils** — « minuteur de 10 minutes », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 ». Le menu « Rappels » permet de les modifier ou de les supprimer.
+- 🌦 **Météo** — « va-t-il pleuvoir ce week-end ? » ([Open-Meteo](https://open-meteo.com)). Réponse écrite par le code : pas d'invention.
+- 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
+- ✉️ **Mails (lecture seule)** — « résume mes mails » (le résumé n'est jamais lu à voix haute, seul le nombre de non lus l'est), puis un bouton ouvre ta messagerie (Thunderbird, Outlook, eM Client, Mailbird ou ton navigateur).
+- 📅 **Agenda Google (lecture seule)** — « j'ai quoi de prévu demain ? »
+- 💼 **Offres d'emploi** — « cherche des offres de cariste » (recherche web, ou API France Travail si tu y as accès).
+- 🤖 **News IA** — les nouveaux modèles qui tiennent sur ta carte graphique, et des articles en français.
+
+> [!TIP]
+> **Pourquoi c'est le code qui déclenche les outils, et pas le modèle ?** Un petit modèle local appelle mal les outils. Et un texte piégé dans un mail ou une page web ne peut pas lui donner d'ordres.
+
+## 🧠 Comment ça marche
+
+```mermaid
+flowchart LR
+    A["🎙 Micro"] --> B["Vosk<br/>« Athena »"]
+    B --> C["Silero VAD<br/>fin de phrase"]
+    C --> D["whisper.cpp<br/>voix → texte"]
+    K["⌨️ Clavier"] --> E
+    D --> E{"Outil du code ?"}
+    E -- "météo, rappels, mails…" --> F["🧰 Outils"]
+    E -- "sinon" --> G["🧠 Qwen 3.5<br/>via Ollama"]
+    F --> H["💬 Écran"]
+    G --> H
+    G --> I["🔊 Kokoro<br/>texte → voix"]
+```
 
 | Rôle | Composant |
 |---|---|
-| Modèle de langage | [Ollama](https://ollama.com) (`qwen3.5:9b` par défaut) |
-| Transcription de la voix | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`whisper-server`, sur le processeur) |
-| Mot de réveil | [Vosk](https://alphacephei.com/vosk/) (modèle français léger) |
-| Détection de fin de phrase | [Silero VAD](https://github.com/snakers4/silero-vad) |
-| Synthèse vocale | [Kokoro-ONNX](https://github.com/thewh1teagle/kokoro-onnx) (voix française `ff_siwis`) |
-| Interface | [PySide6](https://doc.qt.io/qtforpython-6/) (Qt) |
+| 🧠 Modèle de langage | [Ollama](https://ollama.com) (`qwen3.5:9b` par défaut) |
+| 📝 Transcription de la voix | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`whisper-server`, sur le processeur) |
+| 👋 Mot de réveil | [Vosk](https://alphacephei.com/vosk/) (modèle français léger) |
+| ✋ Détection de fin de phrase | [Silero VAD](https://github.com/snakers4/silero-vad) |
+| 🔊 Synthèse vocale | [Kokoro-ONNX](https://github.com/thewh1teagle/kokoro-onnx) (voix française `ff_siwis`) |
+| 🪟 Interface | [PySide6](https://doc.qt.io/qtforpython-6/) (Qt) |
 
-## Matériel et système
+## 💻 Matériel et système
 
-- **Windows 10/11 uniquement** (registre Windows, lanceurs `.bat`, démarrage d'Ollama).
-- **Python 3.12** (le fichier de configuration utilise `tomllib`).
-- Testé sur : Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT **8 Go**. Le modèle de 9 milliards de paramètres occupe environ 6,4 Go de VRAM : sur une carte de 8 Go, c'est la ressource critique. Whisper tourne donc volontairement sur le processeur pour laisser toute la VRAM au modèle.
-- **Carte plus petite, ou pas de carte** : le modèle `qwen3.5:4b` demande environ 3,6 Go de mémoire graphique. Il se trompe plus souvent, surtout en résumant les mails. Sans carte graphique, compte une quinzaine de secondes pour une réponse courte sur un bon processeur.
-- **Bon à savoir** : les jeux et les logiciels d'enregistrement ou de montage (OBS, par exemple) utilisent aussi la mémoire graphique. S'ils sont ouverts en même temps, Athena peut répondre plus lentement.
+| | Conseillé | Minimum |
+|---|---|---|
+| **Système** | Windows 11 | Windows 10 |
+| **Carte graphique** | 8 Go de mémoire → `qwen3.5:9b` (~6,4 Go) | moins de 8 Go → `qwen3.5:4b` (~3,6 Go), ou processeur seul (~15 s par réponse courte) |
+| **Python** | 3.12 (installé par l'installateur) | |
+
+- **Windows uniquement** : registre Windows, lanceurs `.bat`, démarrage d'Ollama.
+- Testé sur Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT 8 Go, et sur une RX 580 8 Go avec `qwen3.5:4b`.
+- Sur une carte de 8 Go, la mémoire graphique est la ressource critique : Whisper tourne donc volontairement sur le processeur, pour la laisser au modèle.
+- `qwen3.5:4b` est plus rapide, mais il se trompe plus souvent, surtout en résumant les mails.
 - Pour changer de modèle : `modele` dans la section `[llm]` de `app/config.toml`, puis relance `Installer.bat` pour le télécharger.
 
-## Installation
+> [!WARNING]
+> **Les jeux et les logiciels d'enregistrement** (OBS, par exemple) utilisent aussi la mémoire graphique. S'ils sont ouverts en même temps, Athena peut répondre plus lentement.
 
-Deux façons de faire : **l'installateur** (recommandé, un double-clic) ou **l'installation à la main**. Dans les deux cas, tout tient dans un seul dossier :
+## 🚀 Installation
+
+**1.** Télécharge Athena : bouton **Code › Download ZIP**, puis clic droit sur le ZIP et « Extraire tout ». Prévois une dizaine de Go.
+
+**2.** Double-clique sur **`Installer.bat`**. Il installe ce qui manque (Python 3.12, Ollama, Visual C++), télécharge les modèles, te laisse choisir le modèle de langage, puis pose quelques questions : recherche web, micro et sortie audio, messagerie.
+
+**3.** Lance Athena avec le raccourci **« Athena »** du Bureau.
+
+C'est tout. Pour changer d'avis plus tard : **`Configurer.bat`**. Pour tout retirer : **`Desinstaller.bat`**.
+
+<details>
+<summary><b>📁 Ce que contient le dossier</b></summary>
 
 ```
 Athena/               ← ce dépôt (nom libre)
@@ -85,7 +154,10 @@ Athena/               ← ce dépôt (nom libre)
 └─ silero/            ← silero_vad.onnx
 ```
 
-### Installation automatique (recommandée)
+</details>
+
+<details>
+<summary><b>📋 Le détail de l'installation automatique</b></summary>
 
 **1. Télécharge Athena** : bouton « Code › Download ZIP » de GitHub, puis clic droit sur le ZIP et « Extraire tout » (ou `git clone`). Mets le dossier où tu veux, par exemple `D:\Athena` ; prévois une dizaine de Go en comptant le modèle d'Ollama, qui se range dans ton dossier utilisateur.
 
@@ -111,6 +183,11 @@ Compte 8 à 9 Go de téléchargement en tout si rien n'est déjà installé : de
 
 Le mot de passe et les clés sont masqués à la saisie et enregistrés dans les variables d'environnement Windows, jamais dans un fichier. **Pour changer d'avis plus tard : double-clic sur `Configurer.bat`.**
 
+</details>
+
+<details>
+<summary><b>⚙ Options de l'installateur</b></summary>
+
 Options, à écrire après le nom du script dans un terminal (par exemple `.\Installer.bat -SansOllama`) :
 
 | Option | Effet |
@@ -127,9 +204,10 @@ Les versions des composants sont **volontairement figées** sur celles qui ont �
 
 > **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `prefs.json`, `history.json`, `reminders.json`, `routines.json`, `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
 
-Passe ensuite à la [configuration](#configuration).
+</details>
 
-### Installation à la main
+<details>
+<summary><b>🛠 Installation à la main</b></summary>
 
 **1. Télécharge Athena** et crée les dossiers indiqués plus haut, à côté de `app/`.
 
@@ -148,6 +226,11 @@ Passe ensuite à la [configuration](#configuration).
 py -3.12 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r app\requirements.txt
 ```
+
+</details>
+
+<details>
+<summary><b>🔧 Configuration et lancement</b></summary>
 
 ### Configuration
 
@@ -176,7 +259,10 @@ Les chemins des modèles et d'Ollama ont des valeurs par défaut : ne les change
 
 Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, sans fenêtre). À la fermeture, elle décharge le modèle de la mémoire vidéo ; le serveur, très léger, reste en attente jusqu'à l'arrêt du PC. L'application Ollama (sa fenêtre et son icône près de l'horloge) n'est pas nécessaire. Pour qu'elle s'ouvre à nouveau avec Windows : Gestionnaire des tâches › Applications de démarrage.
 
-## Désinstaller
+</details>
+
+<details>
+<summary><b>🗑 Désinstaller</b></summary>
 
 Ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, les modèles, l'environnement Python et les raccourcis. Il demande ensuite s'il doit supprimer aussi :
 - tes réglages, discussions et rappels ;
@@ -186,7 +272,9 @@ Ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, le
 
 Sans réponse de ta part, tout cela est gardé. La liste complète s'affiche avant, et rien n'est supprimé tant que tu n'as pas tapé `SUPPRIMER`. Pour voir la liste sans rien supprimer : `.\Desinstaller.bat -Simulation`. Les autres fichiers rangés dans le même dossier restent en place, et si le code vient d'un `git clone`, il est gardé aussi.
 
-## Secrets
+</details>
+
+## 🔐 Secrets
 
 **Aucun mot de passe n'est écrit dans un fichier.** Ils se déclarent comme variables d'environnement Windows, une seule fois :
 
@@ -210,7 +298,8 @@ puis ferme et rouvre ton terminal. `Configurer.bat` enregistre lui-même celles 
 
 Gmail demande un « mot de passe d'application » ; Proton passe par Proton Mail Bridge. Les détails sont dans `config.exemple.toml`.
 
-### Agenda Google (facultatif)
+<details>
+<summary><b>📅 Connecter l'agenda Google (facultatif)</b></summary>
 
 Athena lit tes agendas avec le seul droit `calendar.readonly`. Il faut ta propre application Google :
 
@@ -222,7 +311,9 @@ Athena lit tes agendas avec le seul droit `calendar.readonly`. Il faut ta propre
 
 L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que Git ignore.
 
-## Confidentialité
+</details>
+
+## 🛡 Confidentialité
 
 - Le modèle, la voix et la transcription tournent sur ton PC.
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
@@ -231,7 +322,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - **Le journal `athena.log`** (à côté de `Installer.bat`) reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
 - Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
-## Limites connues
+## ⚠️ Limites connues
 
 - **La recherche web demande un fournisseur** : une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique), ou une clé Tavily. Sans aucun des trois, Athena répond sans chercher. Avec Brave en direct, tes questions partent chez Brave (et chez Tavily si le secours s'en mêle) ; tu n'as ni Bing ni Google, seulement Brave, avec Tavily en secours. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
 - Un modèle de 9 milliards de paramètres reste faillible : il peut se tromper ou inventer. Une consigne d'honnêteté, les sources affichées, les exposés rédigés d'après Wikipédia et la mention « réponse de mémoire, non vérifiée » limitent le problème sans le supprimer.
@@ -240,13 +331,15 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - Whisper `small` se trompe parfois sur les noms propres et sur certains mots (« rappel » devient « appel ») ; l'option `amorce` de la configuration aide à l'orienter, et le code rattrape les erreurs les plus courantes pour les minuteurs et les rappels.
 - Documents : les PDF scannés ne sont pas lus (pas de reconnaissance de texte) ; les images, graphiques, commentaires et formules Excel sont ignorés. Un résumé de gros document peut durer plusieurs minutes (le bouton Stop l'interrompt).
 
-## Tester et donner son avis
+## 🤝 Tester et donner son avis
 
-Athena a besoin d'être essayée sur d'autres PC que le mien. Si tu la testes, ton retour m'intéresse, même en deux lignes et même si rien n'a marché : onglet **Issues** de GitHub, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur.
+Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur.
 
-Cet onglet est public. Si tu joins un morceau de `athena.log` (à côté de `Installer.bat`), relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
+> [!CAUTION]
+> Cet onglet est public. Si tu joins un morceau de `athena.log`, relis-le avant : il contient les phrases que tu as dictées, des réponses, tes recherches et l'adresse des pages lues.
 
-## Structure du code
+<details>
+<summary><b>🗂 Structure du code</b></summary>
 
 À la racine se trouvent les quatre fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
 
@@ -270,6 +363,8 @@ Cet onglet est public. Si tu joins un morceau de `athena.log` (à côté de `Ins
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
 | `assets/` | icônes de la fenêtre et police d'icônes |
 
-## Licence
+</details>
+
+## 📄 Licence
 
 [MIT](LICENSE).
