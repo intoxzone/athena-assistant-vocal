@@ -8,19 +8,19 @@ Le but : un assistant utile au quotidien qui garde tes données chez toi. Le mod
 
 ## Aperçu
 
-Une interface sombre et sobre : le compteur de tokens et l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et le menu des rappels en haut.
+Une interface sombre et sobre : le compteur de tokens et l'historique des discussions à gauche, la conversation au centre, les compteurs de recherche et les menus « Routines » et « Rappels » en haut.
 
-![L'écran d'accueil](docs/captures/Athena-1.png)
+![L'écran d'accueil](docs/captures/Athena1.png)
 
 **Recherche web et sources.** Une question d'actualité lance une recherche ; les sources s'affichent sous la réponse avec le moteur qui les a trouvées, et un bouton « Lire » résume la page. Les compteurs « Brave » et « Tavily », en haut, suivent les quotas de recherches du mois.
 
-**Rappels.** Le menu « Rappels », en haut de la fenêtre, liste les rappels, minuteurs et réveils en cours. On peut les modifier (texte, date, heure) ou les supprimer, à la souris comme à la voix.
+**Routines.** Dans « Mes routines », chaque routine a son nom, ses phrases de lancement et ses parties, dans l'ordre voulu : météo, agenda, mails, actualités de tes sites préférés, rappels, message à toi… Le menu « Routines », en haut, les lance d'un clic.
 
-![Le menu des rappels](docs/captures/Athena-3.png)
+![La fenêtre « Mes routines »](docs/captures/Athena2.png)
 
-**Réglages.** Le choix du micro et de la sortie audio, et l'affichage des compteurs. Le reste se règle dans `config.toml`.
+**Réglages.** Le choix du micro et de la sortie audio, l'accès aux routines et l'affichage des compteurs. Le reste se règle dans `config.toml`.
 
-![Le panneau des réglages](docs/captures/Athena-2.png)
+![Le panneau des réglages](docs/captures/Athena3.png)
 
 ## Ce qu'Athena sait faire
 
