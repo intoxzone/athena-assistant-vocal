@@ -1,0 +1,111 @@
+# Annonce automatique des nouvelles versions d'Athena sur Discord.
+#
+# Quand une version (Release) est publiee sur GitHub, ce fichier poste un message
+# en francais dans un salon Discord : titre, lien de la version, lien du ZIP et
+# debut de la description.
+#
+# Reglage (une seule fois) : l'adresse du webhook Discord est un SECRET du depot
+# nomme DISCORD_WEBHOOK (Settings > Secrets and variables > Actions).
+# Sans ce secret, rien n'est envoye et le travail se termine sans erreur.
+#
+# Essai sans creer de version : onglet Actions > « Annonce Discord » > Run workflow
+# (le message reprend la derniere version et commence par « [Essai] »).
+
+name: Annonce Discord
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  annonce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Poster le message sur Discord
+        env:
+          # Tout passe par des variables : jamais de ${{ }} dans le script
+          # (un titre de version ne peut donc pas injecter de commande).
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          EVENEMENT: ${{ github.event_name }}
+          DEPOT: ${{ github.repository }}
+          JETON: ${{ github.token }}
+          NOM: ${{ github.event.release.name }}
+          ETIQUETTE: ${{ github.event.release.tag_name }}
+          LIEN: ${{ github.event.release.html_url }}
+          TEXTE: ${{ github.event.release.body }}
+          PREVERSION: ${{ github.event.release.prerelease }}
+        run: |
+          python3 - <<'FIN'
+          import json, os, sys, urllib.request
+
+          webhook = os.environ.get("WEBHOOK", "").strip()
+          if not webhook:
+              print("Secret DISCORD_WEBHOOK absent : aucun message envoye.")
+              sys.exit(0)
+
+          depot = os.environ["DEPOT"]
+          essai = os.environ.get("EVENEMENT") == "workflow_dispatch"
+          agent = "Athena-annonce-discord (GitHub Actions)"
+
+          if essai:
+              # Derniere version publiee (les preversions comprises).
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{depot}/releases?per_page=1",
+                  headers={"Authorization": "Bearer " + os.environ.get("JETON", ""),
+                           "Accept": "application/vnd.github+json",
+                           "User-Agent": agent})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  versions = json.load(r)
+              if not versions:
+                  print("Aucune version publiee : rien a annoncer.")
+                  sys.exit(0)
+              v = versions[0]
+              nom, etiquette, lien = v.get("name"), v["tag_name"], v["html_url"]
+              texte, preversion = v.get("body") or "", bool(v.get("prerelease"))
+          else:
+              nom = os.environ.get("NOM", "")
+              etiquette = os.environ["ETIQUETTE"]
+              lien = os.environ["LIEN"]
+              texte = os.environ.get("TEXTE", "")
+              preversion = os.environ.get("PREVERSION") == "true"
+
+          nom = (nom or "").strip() or f"Athena {etiquette}"
+          zip_url = f"https://github.com/{depot}/archive/refs/tags/{etiquette}.zip"
+          texte = texte.replace("\r\n", "\n").strip()
+          if len(texte) > 3500:
+              texte = texte[:3500].rsplit("\n", 1)[0] + "\n…"
+
+          debut = "[Essai] " if essai else ""
+          genre = "préversion (bêta)" if preversion else "version"
+          message = {
+              "username": "Athena",
+              "content": f"{debut}🎉 Nouvelle {genre} d'Athena : **{nom}**",
+              "embeds": [{
+                  "title": nom[:256],
+                  "url": lien,
+                  "description": (texte + "\n\n" if texte else "")
+                                 + f"📦 [Télécharger le ZIP]({zip_url}) · 📝 [Voir la version]({lien})",
+                  "color": 0xF55A0D,
+              }],
+              # Personne n'est notifie, meme si la description contient @everyone.
+              "allowed_mentions": {"parse": []},
+          }
+          req = urllib.request.Request(
+              webhook, data=json.dumps(message).encode("utf-8"), method="POST",
+              headers={"Content-Type": "application/json", "User-Agent": agent})
+          try:
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  print(f"Message envoye a Discord (HTTP {r.status}).")
+          except urllib.error.HTTPError as e:
+              # Jamais l'adresse du webhook dans le journal : seulement le code.
+              print(f"Discord a refuse le message (HTTP {e.code}).")
+              sys.exit(1)
+          except Exception as e:
+              print(f"Discord injoignable ({type(e).__name__}).")
+              sys.exit(1)
+          FIN
