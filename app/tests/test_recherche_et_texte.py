@@ -109,6 +109,12 @@ def test_paragraphes_aeres(engine):
     court = "Une phrase. Deux phrases."
     assert engine.tidy_text(court) == court
     assert engine.tidy_text(engine.tidy_text("Une. Deux. Trois. Quatre. Cinq.")) == "Une. Deux.\n\nTrois. Quatre. Cinq."   # stable
+    # titres d'un exposé avec un plan : gardés seuls sur leur ligne, au-dessus de leur paragraphe (constaté le 20/12/2026 : collés au texte)
+    plan = "Introduction\nUne. Deux.\n\nLe conquérant\nAlpha. Beta. Gamma. Delta. Epsilon.\n\nConclusion\nFin."
+    attendu = "Introduction\nUne. Deux.\n\nLe conquérant\nAlpha. Beta.\n\nGamma. Delta. Epsilon.\n\nConclusion\nFin."
+    assert engine.tidy_text(plan) == attendu and engine.tidy_text(attendu) == attendu
+    assert engine.tidy_text("Voici le résumé :\nUne. Deux. Trois. Quatre.") == "Voici le résumé : Une. Deux.\n\nTrois. Quatre."   # « : » n'est pas un titre
+    assert engine.tidy_text("Titre\n- un\n- deux") == "Titre\n- un\n- deux"                                              # liste intacte
 
 
 # --- Sécurité des liens lus ----------------------------------------------------------------------------------------

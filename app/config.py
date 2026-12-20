@@ -81,6 +81,8 @@ DOC_ACTIVE = True                 # mode « documentaire » : exposé / biograph
 DOC_MAX_CHARS = 5500              # texte de l'article transmis au modèle (le contexte est limité à NUM_CTX)
 DOC_WIKI_HOST = "fr.wikipedia.org"   # Wikipédia interrogée (seul un site *.wikipedia.org est accepté)
 DOC_SENTENCES = 18                # longueur d'un exposé quand l'utilisateur n'en demande aucune (en phrases)
+DOC_FULL_MAX_CHARS = 90000
+DOC_WIKIDATA = True                # fiche de faits Wikidata (dates, lieux, noms) donnée au modèle avec l'article        # exposé « complet » (plan, longueur, « détaillé ») : l'article entier est lu par morceaux, jusqu'à ce nombre de caractères
 NOTE_MEMORY = True                # mention « réponse de mémoire, non vérifiée » sous les réponses de connaissance faites sans recherche
 NOTE_MEMORY_MIN_WORDS = 25        # ... seulement si la réponse compte au moins ce nombre de mots (pas pour « bonjour », « merci »...)
 WINDOW_PERCENT = 73               # taille de la fenêtre, en % de la largeur et de la hauteur de l'écran (réglage [affichage] taille_fenetre)
@@ -276,6 +278,8 @@ _CONFIG_MAP = [
     ("documentaire", "max_caracteres", "DOC_MAX_CHARS",    int,   (1000, 12000)),
     ("documentaire", "wikipedia",    "DOC_WIKI_HOST",      str,   None),
     ("documentaire", "phrases",      "DOC_SENTENCES",      int,   (5, 80)),
+    ("documentaire", "max_caracteres_complet", "DOC_FULL_MAX_CHARS", int, (10000, 300000)),
+    ("documentaire", "wikidata", "DOC_WIKIDATA", bool, None),
     ("affichage", "taille_fenetre",  "WINDOW_PERCENT",     int,   (40, 100)),
     ("affichage", "compteur_brave",  "BRAVE_COUNTER",      bool,  None),
     ("recherche", "quota_brave",     "BRAVE_QUOTA",        int,   (1, 10000000)),

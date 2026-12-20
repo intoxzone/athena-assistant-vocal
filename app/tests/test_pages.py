@@ -187,6 +187,20 @@ def test_seul_wikipedia_est_interroge(wiki, monkeypatch):
     ("sur Charlemagne en une cinquantaine de lignes", "Charlemagne"),
     ("de la Révolution française s'il te plaît", "la Révolution française"),
     ("moi", None), ("sur les", None), ("x", None),
+    # consignes de forme après le sujet (constaté le 20/12/2026 : la demande partait chez le modèle, réponse de mémoire pleine d'erreurs)
+    (" sur Charlemagne avec une introduction, trois parties (le conquérant, l'empereur, le réformateur) et une conclusion. Fais des paragraphes rédigés.",
+     "Charlemagne"),
+    (" sur la Révolution française, en trois parties", "la Révolution française"),
+    (" sur la photosynthèse en trois parties avec des exemples", "la photosynthèse"),
+    (" de Marie Curie pour mon fils de 10 ans", "Marie Curie"),
+    (" sur Louis XIV (le Roi-Soleil)", "Louis XIV"),
+    (" sur la Révolution française qui a eu lieu en 1789", "la Révolution française"),
+    (" sur Napoléon. Insiste sur ses batailles.", "Napoléon"),
+    (" sur Napoléon : sa vie, ses guerres", "Napoléon"),
+    (" sur J. R. R. Tolkien", "J. R. R. Tolkien"),
+    (" sur Pierre et Marie Curie", "Pierre et Marie Curie"),
+    (" sur la guerre de Cent Ans", "la guerre de Cent Ans"),
+    (" sur Charlemagne structuré en introduction, développement et conclusion", "Charlemagne"),
 ])
 def test_sujet_d_un_expose(reste, attendu):
     assert pages.clean_doc_subject(reste) == attendu

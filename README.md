@@ -51,7 +51,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 <tr>
 <td width="50%" valign="top">
 
-**⚙ Réglages** — micro et sortie audio, accès aux routines, affichage des compteurs. Le reste se règle dans `config.toml`.
+**⚙ Réglages** — micro et sortie audio, accès aux routines, **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), affichage des compteurs. Le reste se règle dans `config.toml`.
 
 ![Le panneau des réglages](docs/captures/Athena2.png)
 
@@ -138,7 +138,7 @@ flowchart LR
 - Testé sur Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT 8 Go, et sur une RX 580 8 Go avec `qwen3.5:4b`.
 - Sur une carte de 8 Go, la mémoire graphique est la ressource critique : Whisper tourne donc volontairement sur le processeur, pour la laisser au modèle.
 - `qwen3.5:4b` est plus rapide, mais il se trompe plus souvent, surtout en résumant les mails.
-- Pour changer de modèle : `modele` dans la section `[llm]` de `app/config.toml`, puis relance `Installer.bat` pour le télécharger.
+- Pour changer de modèle : **⚙ Réglages > Changer de modèle**. Athena télécharge celui qui manque (barre de progression), puis passe de l'un à l'autre en quelques secondes, sans perdre ta discussion. Pratique pour passer au `qwen3.5:4b` pendant un jeu ou un enregistrement, qui prennent eux aussi de la mémoire graphique.
 
 > [!WARNING]
 > **Les jeux et les logiciels d'enregistrement** (OBS, par exemple) utilisent aussi la mémoire graphique. S'ils sont ouverts en même temps, Athena peut répondre plus lentement.
@@ -197,7 +197,7 @@ Puis, dans le dossier d'Athena :
 - Kokoro (~340 Mo), Vosk (~40 Mo) et Silero VAD (~2 Mo) ;
 - l'environnement Python `venv/` et les dépendances de `requirements.txt` ;
 - `app/config.toml`, copié depuis `app/config.exemple.toml` ;
-- le modèle de langage, que tu choisis au début : `qwen3.5:9b` (~6,6 Go), conseillé si ta carte graphique a 8 Go de mémoire ou plus, ou `qwen3.5:4b` (~3,3 Go), plus rapide mais moins fiable, conseillé en dessous.
+- le modèle de langage, que tu choisis au début : `qwen3.5:9b` (~6,6 Go), conseillé si ta carte graphique a 8 Go de mémoire ou plus, ou `qwen3.5:4b` (~3,3 Go), plus rapide mais moins fiable, conseillé en dessous, ou **les deux** (~9,9 Go) pour passer de l'un à l'autre dans les réglages d'Athena.
 
 Il crée aussi un raccourci « Athena » sur le Bureau et dans le menu Démarrer.
 
@@ -293,7 +293,7 @@ Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, s
 Ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, les modèles, l'environnement Python et les raccourcis. Il demande ensuite s'il doit supprimer aussi :
 - tes réglages, discussions et rappels ;
 - tes clés et mots de passe enregistrés dans Windows ;
-- Ollama et le modèle de langage ;
+- Ollama et les modèles de langage d'Athena ;
 - Python 3.12.
 
 Sans réponse de ta part, tout cela est gardé. La liste complète s'affiche avant, et rien n'est supprimé tant que tu n'as pas tapé `SUPPRIMER`. Pour voir la liste sans rien supprimer : `.\Desinstaller.bat -Simulation`. Les autres fichiers rangés dans le même dossier restent en place, et si le code vient d'un `git clone`, il est gardé aussi.

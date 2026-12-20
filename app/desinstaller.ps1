@@ -105,7 +105,8 @@ function Find-Ollama {
     }
 }
 
-function Remove-Modele([string]$Nom, [string]$Exe) {
+# Retire les modèles de la liste qui sont installés (celui de config.toml et ceux proposés dans les réglages d'Athena) ; les autres sont ignorés.
+function Remove-Modele([string[]]$Noms, [string]$Exe) {
     $Adresse = 'http://127.0.0.1:11434'
     $EnMarche = $false
     for ($i = 0; $i -lt 30; $i++) {
@@ -113,11 +114,16 @@ function Remove-Modele([string]$Nom, [string]$Exe) {
         if ($i -eq 0) { Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden }
         Start-Sleep -Milliseconds 700
     }
-    if (-not $EnMarche) { Write-Echec "modèle $Nom : Ollama ne répond pas. Plus tard : ollama rm $Nom"; return }
-    try {
-        Invoke-RestMethod -Method Delete -Uri "$Adresse/api/delete" -ContentType 'application/json' -Body (@{ model = $Nom } | ConvertTo-Json) -TimeoutSec 60 | Out-Null
-        Write-Ok "modèle $Nom"
-    } catch { Write-Echec "modèle $Nom : $($_.Exception.Message)" }
+    if (-not $EnMarche) { Write-Echec "modèles $($Noms -join ', ') : Ollama ne répond pas. Plus tard : ollama rm <nom du modèle>"; return }
+    $Installes = $Noms
+    try { $Installes = @((Invoke-RestMethod -Uri "$Adresse/api/tags" -TimeoutSec 15).models | ForEach-Object { $_.name }) } catch { }
+    foreach ($Nom in $Noms) {
+        if ($Installes -notcontains $Nom -and $Installes -notcontains "${Nom}:latest") { continue }
+        try {
+            Invoke-RestMethod -Method Delete -Uri "$Adresse/api/delete" -ContentType 'application/json' -Body (@{ model = $Nom } | ConvertTo-Json) -TimeoutSec 60 | Out-Null
+            Write-Ok "modèle $Nom"
+        } catch { Write-Echec "modèle $Nom : $($_.Exception.Message)" }
+    }
 }
 
 function Uninstall-Programme([string]$Id, [string]$Nom) {
@@ -163,6 +169,7 @@ $Raccourcis = @(Get-Raccourcis)
 $Secrets    = @(Get-Secrets)
 $Ollama     = Find-Ollama
 $Modele     = Get-Modele
+$Modeles    = @(@($Modele, 'qwen3.5:9b', 'qwen3.5:4b') | Select-Object -Unique)     # celui de config.toml + ceux des réglages d'Athena
 
 # --- Questions ---------------------------------------------------------------------------------
 Write-Etape 'Que veux-tu supprimer en plus d''Athena ?'
@@ -173,7 +180,7 @@ if ($Donnees.Count -gt 0) { $OterDonnees = Read-Oui 'Tes réglages, discussions 
 if ($Secrets.Count -gt 0) { $OterSecrets = Read-Oui "Tes $($Secrets.Count) clés et mots de passe enregistrés pour Athena (Brave, Tavily, mails...) ?" }
 if ($Ollama) {
     $OterOllama = Read-Oui 'Ollama, avec tous ses modèles ? (non si un autre programme s''en sert)'
-    $OterModele = $OterOllama -or (Read-Oui "Seulement le modèle de langage d'Athena, $Modele (plusieurs Go) ?")
+    $OterModele = $OterOllama -or (Read-Oui "Seulement les modèles de langage d'Athena ($($Modeles -join ', ') : ceux qui sont installés, plusieurs Go) ?")
 }
 $OterPython = Read-Oui 'Python 3.12 ? (non si tu as un doute : d''autres programmes peuvent s''en servir)'
 
@@ -184,14 +191,14 @@ if ($Code.Count -gt 0)     { Write-Info "Code       : le contenu de app et les f
 foreach ($R in $Raccourcis) { Write-Info "Raccourci  : $R" }
 if ($OterDonnees) { Write-Info "Données    : $(($Donnees | Split-Path -Leaf) -join ', ')" }
 if ($OterSecrets) { Write-Info "Clés       : $($Secrets -join ', ')" }
-if ($OterModele)  { Write-Info "Modèle     : $Modele" }
+if ($OterModele)  { Write-Info "Modèles    : $($Modeles -join ', ') (ceux qui sont installés)" }
 if ($OterOllama)  { Write-Info 'Programme  : Ollama' }
 if ($OterPython)  { Write-Info 'Programme  : Python 3.12' }
 Write-Etape 'Ce qui est gardé'
 if ($Depot) { Write-Host '    Le code : c''est un dépôt Git, il peut contenir du travail non envoyé. Supprime-le à la main si tu veux.' -ForegroundColor Yellow }
 if ($Donnees.Count -gt 0 -and -not $OterDonnees) { Write-Info "Tes données, dans $App" }
 if ($Secrets.Count -gt 0 -and -not $OterSecrets) { Write-Info 'Tes clés et mots de passe (variables Windows ATHENA_...)' }
-if ($Ollama -and -not $OterOllama) { Write-Info ('Ollama' + $(if (-not $OterModele) { " et le modèle $Modele" })) }
+if ($Ollama -and -not $OterOllama) { Write-Info ('Ollama' + $(if (-not $OterModele) { " et les modèles d'Athena" })) }
 if (-not $OterPython) { Write-Info 'Python 3.12, s''il est installé' }
 Write-Info 'Les composants Visual C++ de Microsoft (d''autres programmes s''en servent)'
 Write-Info 'Tout autre fichier que tu aurais rangé dans ce dossier'
@@ -210,7 +217,7 @@ Set-Location $env:SystemRoot                               # Windows refuse de s
 foreach ($C in $Dossiers) { Remove-Element $C }
 foreach ($R in $Raccourcis) { try { [IO.File]::Delete($R); Write-Ok "raccourci $(Split-Path -Leaf $R)" } catch { Write-Echec "raccourci $R" } }
 if ($OterSecrets) { foreach ($S in $Secrets) { Remove-Secret $S } }
-if ($OterModele) { Remove-Modele $Modele $Ollama }
+if ($OterModele) { Remove-Modele $Modeles $Ollama }
 if ($OterOllama) { Uninstall-Programme 'Ollama.Ollama' 'Ollama' }
 if ($OterPython) { Uninstall-Programme 'Python.Python.3.12' 'Python 3.12' }
 $Jeton = $OterDonnees -and @($Donnees | Where-Object { $_ -like '*agenda_token.json' }).Count -gt 0

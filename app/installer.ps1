@@ -180,11 +180,19 @@ function Select-Modele([double]$Go, [bool]$Clavier) {
     $C2 = if ($Defaut -eq '2') { ' (conseillé)' } else { '' }
     Write-Info "  1. qwen3.5:4b$C1 : ~3,3 Go à télécharger, plus rapide, mais se trompe plus souvent, surtout en résumant les mails"
     Write-Info "  2. qwen3.5:9b$C2 : ~6,6 Go à télécharger, plus fiable, mais lent avec moins de 8 Go de mémoire graphique"
+    Write-Info "  3. les deux : ~9,9 Go à télécharger ; tu passes de l'un à l'autre dans Athena (Réglages > Changer de modèle)"
     $Rep = ''
-    if ($Clavier) { do { $Rep = "$(Read-Host "    Ton choix : 1 ou 2 (Entrée = $Defaut)")".Trim() } while ($Rep -notin '', '1', '2') }
+    if ($Clavier) { do { $Rep = "$(Read-Host "    Ton choix : 1, 2 ou 3 (Entrée = $Defaut)")".Trim() } while ($Rep -notin '', '1', '2', '3') }
     if (-not $Rep) { $Rep = $Defaut }
-    $Choix = if ($Rep -eq '2') { 'qwen3.5:9b' } else { 'qwen3.5:4b' }
-    Write-Ok "Modèle retenu : $Choix (pour changer plus tard : « modele » dans app\config.toml, puis relance Installer.bat)"
+    $Conseille = if ($Defaut -eq '2') { 'qwen3.5:9b' } else { 'qwen3.5:4b' }
+    if ($Rep -eq '3') {
+        $Choix = $Conseille
+        $Script:ModeleEnPlus = if ($Conseille -eq 'qwen3.5:9b') { 'qwen3.5:4b' } else { 'qwen3.5:9b' }
+        Write-Ok "Les deux modèles seront téléchargés ; Athena démarrera avec $Choix (conseillé pour ta carte)"
+    } else {
+        $Choix = if ($Rep -eq '2') { 'qwen3.5:9b' } else { 'qwen3.5:4b' }
+        Write-Ok "Modèle retenu : $Choix (pour changer ou en télécharger un autre plus tard : Réglages > Changer de modèle, dans Athena)"
+    }
     return $Choix
 }
 
@@ -327,6 +335,7 @@ Write-Ok "Dossiers prêts dans $Racine"
 # --- Modèle de langage : choisi avant les longs téléchargements ------------------------------------
 $Config = Join-Path $App 'config.toml'
 $ConfigExistante = Test-Path $Config
+$ModeleEnPlus = ''                       # 2e modèle à télécharger (choix « les deux » de Select-Modele)
 if ($ModeleOllama -and $ModeleOllama -notmatch '^[\w./:-]+$') {
     Write-Host "Nom de modèle invalide : $ModeleOllama" -ForegroundColor Red
     exit 1
@@ -488,9 +497,10 @@ if ($ConfigExistante) {
 if ($SansOllama) {
     Write-Etape 'Ollama : sauté (-SansOllama)'
 } else {
-    Write-Etape "Ollama : téléchargement du modèle $ModeleOllama"
+    $ATelecharger = @($ModeleOllama, $ModeleEnPlus | Where-Object { $_ })
+    Write-Etape "Ollama : téléchargement $(if ($ATelecharger.Count -gt 1) { 'des modèles' } else { 'du modèle' }) $($ATelecharger -join ' et ')"
     if (-not $OllamaExe) {
-        Write-Echec "Modèle $ModeleOllama non téléchargé : Ollama manque."
+        Write-Echec "Modèle $($ATelecharger -join ' et ') non téléchargé : Ollama manque."
     } else {
         try {
             # Le serveur doit tourner. 127.0.0.1 et pas « localhost » : Windows essaie d'abord IPv6, ce qui peut dépasser le délai.
@@ -508,12 +518,14 @@ if ($SansOllama) {
             }
             if (-not $EnMarche) { throw "le serveur Ollama ne répond pas sur $Adresse : lance Ollama depuis le menu Démarrer, puis relance ce script" }
             $Noms = @((Invoke-RestMethod -Uri "$Adresse/api/tags" -TimeoutSec 15).models | ForEach-Object { $_.name })
-            if (($Noms -contains $ModeleOllama -or $Noms -contains "${ModeleOllama}:latest") -and -not $Forcer) {
-                Write-Passe $ModeleOllama
-            } else {
-                & $OllamaExe pull $ModeleOllama
-                if ($LASTEXITCODE -ne 0) { throw "« ollama pull $ModeleOllama » a échoué" }
-                Write-Ok "$ModeleOllama installé"
+            foreach ($M in $ATelecharger) {
+                if (($Noms -contains $M -or $Noms -contains "${M}:latest") -and -not $Forcer) {
+                    Write-Passe $M
+                } else {
+                    & $OllamaExe pull $M
+                    if ($LASTEXITCODE -ne 0) { throw "« ollama pull $M » a échoué" }
+                    Write-Ok "$M installé"
+                }
             }
         } catch {
             Write-Echec "Ollama : $($_.Exception.Message)"

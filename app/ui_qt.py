@@ -3,6 +3,7 @@ le glisser-déposer natif d'un document. Le moteur (engine.py) est inchangé : i
 import copy
 import ctypes
 import datetime
+import math
 import os
 import queue
 import sys
@@ -11,7 +12,7 @@ import time
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPen, QPixmap, QRadialGradient, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget, QLabel)
 
@@ -30,7 +31,7 @@ CONTENT_W = 860          # largeur maximale de la colonne de conversation (elle 
 SIDEBAR_W = 280          # largeur de la barre latérale des discussions
 DEFAULT_KEY = "__defaut__"
 ACTIVE_STATUS   = ("Écoute", "Transcription", "Réflexion", "Recherche", "Chargement")
-THINKING_STATUS = ("Réflexion", "Recherche", "Lecture", "Routine")
+THINKING_STATUS = ("Réflexion", "Recherche", "Lecture", "Routine", "Rédaction")
 MIN_SIZE = (920, 560)    # taille minimale de la fenêtre (réduite si l'écran est plus petit)
 BRAVE_MIN_WIDTH = 960    # largeur (à droite de la barre latérale) à partir de laquelle un encart de quota (Brave ou Tavily) a la place d'être affiché
 QUOTA2_MIN_WIDTH = 980  # ... et à partir de laquelle les deux encarts de quota tiennent côte à côte
@@ -90,6 +91,120 @@ class DropOverlay(QWidget):
         p.drawText(self.rect().adjusted(0, -20, 0, -20), Qt.AlignCenter, "Dépose ton document ici")
         p.setPen(QColor(TEXT_2)); p.setFont(make_font(15, 400))
         p.drawText(self.rect().adjusted(0, 50, 0, 50), Qt.AlignCenter, "PDF, Word, Excel, PowerPoint, OpenDocument, texte")
+
+
+class LoadingOverlay(QWidget):
+    """Écran de chargement : voile gris par-dessus l'interface (rendue inaccessible) et icône d'Athena qui pulse au centre,
+    l'étape en cours en dessous. Affiché au démarrage (modèle) et au 1er micro (voix), retiré en fondu."""
+    PERIOD = 1.4            # secondes par battement
+    MIN_SHOWN = 0.5         # reste au moins ce temps (pas de clignotement si le modèle était déjà en mémoire)
+    FADE = 0.3              # durée du fondu
+
+    def __init__(self, parent, icon_path):
+        super().__init__(parent)
+        self.pix = QPixmap(icon_path) if icon_path and os.path.isfile(icon_path) else QPixmap()
+        self.kind, self.text = None, ""
+        self.opacity, self._fade_to, self._fade_from, self._fade_t0 = 0.0, 0.0, 0.0, 0.0
+        self.shown_at, self._t0 = 0.0, time.monotonic()
+        self._hide_timer = QTimer(self); self._hide_timer.setSingleShot(True); self._hide_timer.timeout.connect(self._fade_out)
+        self._tick = QTimer(self); self._tick.setInterval(16); self._tick.timeout.connect(self._step)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.hide()
+
+    @property
+    def active(self): return self.kind is not None
+
+    def start(self, kind, text, fade_in=False):
+        """Montre l'écran (ou change seulement son texte s'il est déjà là)."""
+        self._hide_timer.stop()
+        self.text = text
+        if self.kind is None or self._fade_to == 0.0:
+            self.shown_at = time.monotonic()
+            if not self.isVisible(): self.opacity = 0.0 if fade_in else 1.0
+            self._fade(1.0)
+        self.kind = kind
+        self.show(); self.raise_(); self.setFocus(); self._tick.start(); self.update()
+
+    def set_text(self, text):
+        self.text = text; self.update()
+
+    def finish(self, kind=None):
+        """Chargement fini : fondu après le temps minimal. `kind` différent de celui affiché = ignoré."""
+        if self.kind is None or (kind is not None and kind != self.kind): return
+        self.kind = None
+        wait = max(0.0, self.MIN_SHOWN - (time.monotonic() - self.shown_at))
+        self._hide_timer.start(int(wait * 1000))
+
+    def _fade_out(self):
+        self.fading()
+        self._fade(0.0)
+
+    def _fade(self, target):
+        self._fade_from, self._fade_to, self._fade_t0 = self.opacity, target, time.monotonic()
+
+    def _step(self):
+        k = min(1.0, (time.monotonic() - self._fade_t0) / self.FADE)
+        self.opacity = self._fade_from + (self._fade_to - self._fade_from) * k
+        if self._fade_to == 0.0 and k >= 1.0:
+            self._tick.stop(); self.hide(); self.opacity = 0.0
+            if self.kind is None: self.closed()
+            return
+        self.update()
+
+    def closed(self):
+        """Remplacée par la fenêtre : rendre la main à l'interface."""
+
+    def fading(self):
+        """Remplacée par la fenêtre : le fondu de sortie commence."""
+
+    # tout ce qui arrive sur l'écran de chargement s'arrête là (rien ne passe à l'interface en dessous)
+    def mousePressEvent(self, e): e.accept()
+    def mouseReleaseEvent(self, e): e.accept()
+    def mouseDoubleClickEvent(self, e): e.accept()
+    def wheelEvent(self, e): e.accept()
+    def keyPressEvent(self, e): e.accept()
+    def focusNextPrevChild(self, _next): return False        # Tab ne sort pas de l'écran de chargement
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
+        o = self.opacity
+        p.fillRect(self.rect(), QColor(18, 19, 21, int(208 * o)))           # voile : l'interface se devine dessous
+        beat = (math.sin((time.monotonic() - self._t0) * 2 * math.pi / self.PERIOD) + 1) / 2     # 0 → 1 → 0
+        cx, cy = self.width() / 2, self.height() / 2 - 20
+        base = max(64, min(140, min(self.width(), self.height()) // 5))
+        size = base * (0.94 + 0.10 * beat)
+        halo = size * (0.95 + 0.35 * beat)                                    # halo orange qui respire
+        g = QRadialGradient(cx, cy, halo)
+        accent = QColor(ACCENT)
+        for pos, a in ((0.0, 0.0), (0.55, 0.0), (0.72, 0.30 + 0.25 * beat), (1.0, 0.0)):
+            c = QColor(accent); c.setAlphaF(a * o); g.setColorAt(pos, c)
+        p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QRectF(cx - halo, cy - halo, 2 * halo, 2 * halo))
+        p.setOpacity(o)
+        if not self.pix.isNull():
+            p.drawPixmap(QRectF(cx - size / 2, cy - size / 2, size, size), self.pix, QRectF(self.pix.rect()))
+        else:                                                                  # icône introuvable : un rond orange
+            p.setBrush(accent); p.drawEllipse(QRectF(cx - size / 4, cy - size / 4, size / 2, size / 2))
+        if self.text:
+            p.setPen(QColor(TEXT_2)); p.setFont(make_font(15, 500))
+            p.drawText(QRectF(0, cy + base * 0.75, self.width(), 40), Qt.AlignHCenter | Qt.AlignTop, self.text)
+
+
+class ProgressBar(QWidget):
+    """Barre de progression fine (téléchargement d'un modèle)."""
+    def __init__(self):
+        super().__init__(); self.value = 0.0; self.setFixedHeight(6)
+    def set_value(self, v):
+        self.value = max(0.0, min(1.0, float(v))); self.update()
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen)
+        r = QRectF(self.rect()); p.setBrush(QColor(BORDER)); p.drawRoundedRect(r, 3, 3)
+        if self.value > 0:
+            p.setBrush(QColor(ACCENT)); p.drawRoundedRect(QRectF(0, 0, max(6.0, r.width() * self.value), r.height()), 3, 3)
+
+
+def _go(octets):
+    """1 234 567 890 octets → « 1,2 Go »."""
+    return f"{octets / 1e9:.1f}".replace(".", ",") + " Go"
 
 
 class ClickOverlay(QWidget):
@@ -164,6 +279,9 @@ class AthenaWindow(QMainWindow):
         self.doc_state = {"name": None}
 
         self._build()
+        self.load_overlay = LoadingOverlay(self, os.path.join(ASSETS_DIR, "athena-qt.png"))
+        self.load_overlay.closed = self._loading_closed
+        self.load_overlay.fading = lambda: self._welcome_visible(True)      # l'accueil réapparaît sous le voile qui s'efface
         self.quit_ready.connect(self._finish_close)
         self.callbacks = {
             "on_status": lambda t: self.ui_queue.put(("status", t)), "on_user_text": lambda t: self.ui_queue.put(("user_text", t)),
@@ -175,6 +293,7 @@ class AthenaWindow(QMainWindow):
             "on_action": lambda n: self.ui_queue.put(("action", n)), "on_agenda": lambda d: self.ui_queue.put(("agenda", d)),
             "on_mails": lambda d: self.ui_queue.put(("mails", d)), "on_veille": lambda d: self.ui_queue.put(("veille", d)),
             "on_quit": lambda: self.ui_queue.put(("quit", "")), "on_tokens": lambda i: self.ui_queue.put(("tokens", i)),
+            "on_loaded": lambda k: self.ui_queue.put(("loaded", k)),
             "on_log": lambda m: print(m)}
         self._poll = QTimer(self); self._poll.timeout.connect(self.process_ui_queue); self._poll.start(100)
 
@@ -311,7 +430,7 @@ class AthenaWindow(QMainWindow):
         # ---------- corps : accueil ou conversation
         self.stack = QStackedWidget()
         welcome = QWidget(); wl = vlay(welcome, (0, 0, 0, 0), 12); wl.addStretch(1)
-        wl.addWidget(Text("Athena", 44, TEXT, 600, align=Qt.AlignCenter))
+        self.welcome_title = Text("Athena", 44, TEXT, 600, align=Qt.AlignCenter); wl.addWidget(self.welcome_title)
         self.welcome_sub = Text("", 17, TEXT_2, align=Qt.AlignCenter); wl.addWidget(self.welcome_sub)
         wl.addStretch(1)
         self.stack.addWidget(welcome)
@@ -410,7 +529,9 @@ class AthenaWindow(QMainWindow):
 
     def _build_settings(self, root):
         self.panel = Box(bg=PANEL, border=BORDER, sides="l", radius=0); self.panel.setParent(root); self.panel.setFixedWidth(360); self.panel.hide()
-        pl = vlay(self.panel, (24, 20, 24, 20), 20)
+        self.panel_scroll = self._scroll_area()                 # défile si la fenêtre est trop basse pour tout montrer
+        self.panel_inner = FlowInner(); pl = vlay(self.panel_inner, (24, 18, 18, 18), 15)
+        self.panel_scroll.setWidget(self.panel_inner); vlay(self.panel, (0, 0, 2, 0), 0).addWidget(self.panel_scroll)
         head = QWidget(); hh = hlay(head); hh.addWidget(Text("Réglages", 20, TEXT, 600)); hh.addStretch(1)
         close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_settings); hh.addWidget(close)
         pl.addWidget(head)
@@ -431,12 +552,18 @@ class AthenaWindow(QMainWindow):
         rt_btn.clicked.connect(self.open_routines)
         pl.addWidget(row(rt_btn, None))
         self.refresh_routines_summary()
+        pl.addWidget(Text("MODÈLE", 13, TEXT_2, 600))
+        self.model_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.model_summary)
+        md_btn = Clickable(border="#5A5F67", radius=22); md_btn.setFixedHeight(44)
+        hlay(md_btn, (20, 0, 20, 0)).addWidget(Text("Changer de modèle", 15, TEXT, 600))
+        md_btn.clicked.connect(self.open_models)
+        pl.addWidget(row(md_btn, None))
         pl.addWidget(Text("AFFICHAGE", 13, TEXT_2, 600))
         self.tokens_switch, self.brave_switch = Switch(self.show_tokens), Switch(self.show_brave)
         self.tokens_switch.toggled.connect(self.toggle_tokens); self.brave_switch.toggled.connect(self.toggle_brave)
         for label, sw in (("Compteur de tokens (colonne de gauche)", self.tokens_switch), ("Compteurs Brave et Tavily (en haut)", self.brave_switch)):
             pl.addWidget(row(Text(label, 14, TEXT), None, sw, spacing=8))
-        pl.addWidget(Text("La voix, la pause de fin de phrase, le modèle et les mots-clés de recherche se règlent dans config.toml.", 13, TEXT_2, wrap=True))
+        pl.addWidget(Text("La voix, la pause de fin de phrase et les mots-clés de recherche se règlent dans config.toml.", 13, TEXT_2, wrap=True))
         pl.addStretch(1)
 
     # ---------- menu déroulant « Rappels »
@@ -616,6 +743,143 @@ class AthenaWindow(QMainWindow):
         center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.audio_box); cl.addStretch(1)
         ml.addWidget(center); ml.addStretch(1)
         self.audio_modal.clicked.connect(lambda: None)      # un clic à côté de la fenêtre ne la ferme pas (comme avant)
+        self._build_models_modal(root)
+
+    # ---------- fenêtre « Modèle de langage » (⚙ > Changer de modèle)
+    def _build_models_modal(self, root):
+        self.md_info, self.pull, self.pull_error, self.md_prog = None, None, {}, {}
+        self.md_modal = ClickOverlay(root)
+        ml = vlay(self.md_modal); ml.addStretch(1)
+        self.md_box = Box(bg=PANEL, border=BORDER, radius=16); self.md_box.setFixedWidth(520)
+        bl = vlay(self.md_box, (24, 24, 24, 24), 14)
+        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8); hh.addWidget(Text("Modèle de langage", 20, TEXT, 600)); hh.addStretch(1)
+        close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_models); hh.addWidget(close)
+        bl.addWidget(head)
+        bl.addWidget(Text("C'est lui qui écrit les réponses d'Athena. Le changement prend quelques secondes et ta discussion continue.", 14, TEXT_2, wrap=True))
+        self.md_list_w = QWidget(); self.md_list = vlay(self.md_list_w, (0, 0, 0, 0), 10); bl.addWidget(self.md_list_w)
+        self.md_note = Text("", 13, ACCENT, wrap=True); self.md_note.hide(); bl.addWidget(self.md_note)
+        bl.addWidget(Text("Un téléchargement continue si tu fermes cette fenêtre. Fermer Athena l'arrête : il reprendra où il en était.", 12, TEXT_2, wrap=True))
+        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.md_box); cl.addStretch(1)
+        ml.addWidget(center); ml.addStretch(1)
+        self.md_modal.clicked.connect(self.close_models)
+        self.refresh_model_summary()
+
+    def refresh_model_summary(self):
+        name = engine.MODEL_NAME
+        base = next((m for m in engine.KNOWN_MODELS if m["name"] == name), None)
+        text = f"{name} · {base['label'].lower()}" if base else f"{name} · choisi dans config.toml"
+        if self.pull:
+            pct = int(100 * self.pull["done"] / self.pull["total"]) if self.pull.get("total") else 0
+            text += f"\nTéléchargement de {self.pull['name']} : {pct} %"
+        self.model_summary.setText(text)
+
+    def open_models(self):
+        self.md_note.hide()
+        self.md_modal.setGeometry(self.root.rect()); self.md_modal.show(); self.md_modal.raise_()
+        if self.md_info is None: self.render_models(loading=True)
+        else: self.render_models()
+        threading.Thread(target=lambda: self.ui_queue.put(("models", engine.models_info())), daemon=True).start()
+
+    def close_models(self):
+        self.md_modal.hide()
+
+    def models_note(self, msg):
+        self.md_note.setText(msg); self.md_note.setVisible(bool(msg))
+
+    def render_models(self, loading=False):
+        self._clear(self.md_list); self.md_prog = {}
+        if loading or self.md_info is None:
+            self.md_list.addWidget(Text("Recherche des modèles installés…", 14, TEXT_2)); return
+        info = self.md_info
+        if not info.get("ollama"):
+            self.md_list.addWidget(Text("Ollama ne répond pas : impossible de voir ou de télécharger les modèles. Relance Athena, puis réessaie.", 14, ACCENT, wrap=True))
+        for m in info.get("models", []):
+            self.md_list.addWidget(self._model_card(m, info.get("ollama")))
+
+    def _model_card(self, m, ollama):
+        name, current = m["name"], m.get("current")
+        card = Box(bg=SURFACE, border=ACCENT if current else BORDER, radius=14)
+        cl = vlay(card, (16, 14, 16, 14), 6)
+        top = QWidget(); tl = hlay(top, (0, 0, 0, 0), 8)
+        tl.addWidget(Text(name, 15, TEXT, 600))
+        if current:
+            tag = Box(bg=ACCENT, radius=9); hlay(tag, (8, 2, 8, 2)).addWidget(Text("Utilisé", 11, ON_ACCENT, 600)); tl.addWidget(tag)
+        tl.addStretch(1)
+        pulling = self.pull is not None and self.pull["name"] == name
+        if ollama and not current and not m.get("custom"):
+            if m.get("installed"):
+                b = Clickable(bg=ACCENT, radius=17); b.setFixedHeight(34); hlay(b, (16, 0, 16, 0)).addWidget(Text("Utiliser", 13, ON_ACCENT, 600))
+                b.clicked.connect(lambda n=name: self.use_model(n)); tl.addWidget(b)
+            elif pulling:
+                b = Clickable(border="#5A5F67", radius=17); b.setFixedHeight(34); hlay(b, (16, 0, 16, 0)).addWidget(Text("Annuler", 13, TEXT, 600))
+                b.clicked.connect(self.cancel_pull); tl.addWidget(b)
+            else:
+                b = Clickable(border="#5A5F67", radius=17); b.setFixedHeight(34)
+                bh = hlay(b, (14, 0, 16, 0), 6); bh.addWidget(Icon("download", 16, ACCENT)); bh.addWidget(Text("Télécharger", 13, TEXT, 600))
+                b.clicked.connect(lambda n=name: self.download_model(n)); tl.addWidget(b)
+        cl.addWidget(top)
+        if m.get("installed") and m.get("size"): size = f"{_go(m['size'])} sur le disque"
+        elif m.get("download_gb"): size = f"~{str(m['download_gb']).replace('.', ',')} Go à télécharger"
+        else: size = ""
+        vram = f"~{str(m['vram_gb']).replace('.', ',')} Go de mémoire graphique" if m.get("vram_gb") else ""
+        facts = " · ".join(x for x in (size, vram) if x)
+        if facts: cl.addWidget(Text(facts, 12, TEXT_2))
+        cl.addWidget(Text(f"{m.get('label', '')}. {m.get('detail', '')}", 13, TEXT_2, wrap=True))
+        if pulling:
+            bar = ProgressBar(); lab = Text("", 12, TEXT_2)
+            cl.addWidget(bar); cl.addWidget(lab)
+            self.md_prog[name] = (bar, lab); self.update_pull_widgets()
+        elif self.pull_error.get(name):
+            cl.addWidget(Text(self.pull_error[name], 12, ACCENT, wrap=True))
+        return card
+
+    def update_pull_widgets(self):
+        if not self.pull: return
+        w = self.md_prog.get(self.pull["name"])
+        if w:
+            bar, lab = w
+            done, total = self.pull.get("done", 0), self.pull.get("total", 0)
+            bar.set_value(done / total if total else 0)
+            if self.pull.get("cancelling"): lab.setText("Annulation…")
+            elif total: lab.setText(f"{_go(done)} / {_go(total)} · {int(100 * done / total)} %")
+            else: lab.setText("Préparation du téléchargement…")
+        self.refresh_model_summary()
+
+    def _busy(self):
+        return self.current_turn is not None or self.routine_active
+
+    def use_model(self, name):
+        if self._busy():
+            self.models_note("Attends la fin de la réponse en cours (ou clique sur Stop) avant de changer de modèle."); return
+        if self.assistant is None:                      # Athena arrêtée : le modèle sera chargé au prochain démarrage
+            engine.set_model_name(name); saved = engine.save_model_choice(name)
+            self.refresh_model_summary(); self.md_info = None; self.open_models()
+            self.models_note(f"{name} sera chargé quand tu cliqueras sur « Relancer »." + ("" if saved else " (Pas enregistré dans config.toml.)"))
+            return
+        self.close_models(); self.close_settings()
+        self.show_loading("modele", f"Chargement du modèle {name}…", fade_in=True)
+        a = self.assistant
+        threading.Thread(target=lambda: self.ui_queue.put(("model_switch", a.switch_model(name))), daemon=True).start()
+
+    def download_model(self, name):
+        if self.pull:
+            self.models_note(f"Un téléchargement est déjà en cours ({self.pull['name']}) : attends qu'il finisse ou annule-le."); return
+        self.pull_error.pop(name, None); self.models_note("")
+        cancel = threading.Event()
+        self.pull = {"name": name, "done": 0, "total": 0, "cancel": cancel}
+        self.render_models()
+        def work():
+            def progress(done, total, status): self.ui_queue.put(("pull", {"name": name, "done": done, "total": total}))
+            try: res = {"name": name, "ok": engine.pull_model(name, progress, cancel), "error": None}
+            except engine.ModelError as e: res = {"name": name, "ok": False, "error": str(e)}
+            except Exception as e: res = {"name": name, "ok": False, "error": f"Téléchargement impossible ({type(e).__name__})."}
+            self.ui_queue.put(("pull_done", res))
+        threading.Thread(target=work, daemon=True).start()
+        print(f"[Modèle] téléchargement de {name}…")
+
+    def cancel_pull(self):
+        if self.pull:
+            self.pull["cancel"].set(); self.pull["cancelling"] = True; self.update_pull_widgets()
 
     # ---------- fenêtre « Mes routines »
     RT_HELP = {"meteo": "Prévisions du jour (Open-Meteo). Vide = ta ville (config.toml).",
@@ -1045,10 +1309,12 @@ class AthenaWindow(QMainWindow):
                         ("Quota bientôt atteint. " if level == 1 else "") + (f"{name} sera mis en pause à {block}. " if block else "")) + source + " Masquable dans ⚙.")
 
     def flash_hint(self, msg):
+        """Message temporaire (orange) dans la ligne d'aide, 2,5 s ; un nouveau message relance le délai (l'ancien ne l'efface plus trop tôt)."""
         self.hint.setText(msg); self.hint.set_color(ACCENT)
-        def back():
-            self.hint.set_color(TEXT_2); self.refresh_hint()
-        QTimer.singleShot(2500, back)
+        if getattr(self, "_hint_timer", None) is None:
+            self._hint_timer = QTimer(self); self._hint_timer.setSingleShot(True)
+            self._hint_timer.timeout.connect(lambda: (self.hint.set_color(TEXT_2), self.refresh_hint()))
+        self._hint_timer.start(2500)
 
     # ================================================================== éléments de la conversation
     def show_chat(self): self.stack.setCurrentIndex(1)
@@ -1460,7 +1726,7 @@ class AthenaWindow(QMainWindow):
             y = max(0, bar_bottom - self.help_btn.height())
         self.help_btn.move(r.width() - self.help_btn.width() - 16, y)
         self.help_btn.raise_()
-        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
+        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "md_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
             ov = getattr(self, name, None)
             if ov is not None and ov.isVisible(): ov.raise_()                  # un calque ouvert reste au-dessus du bouton
 
@@ -1471,7 +1737,9 @@ class AthenaWindow(QMainWindow):
     def eventFilter(self, obj, ev):
         if obj is self.root and ev.type() == QEvent.Resize:
             r = self.root.rect()
-            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
+            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.md_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
+            if getattr(self, "load_overlay", None) is not None:
+                self.load_overlay.setGeometry(self.root.geometry()); self.load_overlay.raise_()
             self.size_routines_box()
             if self.rem_panel.isVisible(): self.position_reminders()
             if self.rtm_panel.isVisible(): self.position_routines_menu()
@@ -1509,8 +1777,36 @@ class AthenaWindow(QMainWindow):
             self.tok_dot.set_color(ACCENT if running else TEXT_2)
             self.tok_count.setText(f"{data.get('tokens', 0)} tokens")
             self.tok_detail.setText(f"{data.get('elapsed', 0):.1f} s" if running else f"{data.get('tps', 0):.1f} tokens/s  ·  {data.get('elapsed', 0):.1f} s")
+        elif msg_type == "models":
+            if isinstance(data, dict): self.md_info = data
+            if self.md_modal.isVisible(): self.render_models()
+        elif msg_type == "pull":
+            if self.pull and data.get("name") == self.pull["name"]:
+                self.pull["done"], self.pull["total"] = int(data.get("done") or 0), int(data.get("total") or 0)
+                self.update_pull_widgets()
+        elif msg_type == "pull_done":
+            name, self.pull = data.get("name"), None
+            if data.get("ok"):
+                print(f"[Modèle] {name} téléchargé.")
+                self.models_note(f"{name} est installé : clique sur « Utiliser » pour passer dessus.")
+            elif data.get("error"):
+                print(f"[Modèle] téléchargement de {name} : {data['error']}")
+                self.pull_error[name] = data["error"]
+            else:
+                print(f"[Modèle] téléchargement de {name} annulé.")
+                self.models_note("Téléchargement annulé : il reprendra où il en était si tu le relances.")
+            self.refresh_model_summary()
+            if self.md_modal.isVisible(): self.render_models()
+            threading.Thread(target=lambda: self.ui_queue.put(("models", engine.models_info())), daemon=True).start()
+        elif msg_type == "model_switch":
+            ok, msg = (data if isinstance(data, tuple) and len(data) == 2 else (False, "Changement de modèle impossible."))
+            if not ok: self.load_overlay.finish()
+            self.flash_hint(msg); self.refresh_model_summary(); self.md_info = None
+        elif msg_type == "loaded":
+            self.load_overlay.finish(data if data in ("modele", "voix") else None)
         elif msg_type == "status":
             self.set_status(data)
+            if self.load_overlay.kind == "voix" and isinstance(data, str): self.load_overlay.set_text(data.replace("...", "…"))
             thinking = any(k in data for k in THINKING_STATUS)
             if self.routine_active and thinking and self.current_turn is None:
                 self.current_turn = self.new_turn()
@@ -1585,6 +1881,7 @@ class AthenaWindow(QMainWindow):
             self.pending_sources = []
             self.current_turn = None
         elif msg_type == "stop":
+            self.load_overlay.finish()                   # arrêt ou échec du démarrage : le message et « Relancer » restent accessibles
             self.hide_pending(); self.current_turn = None; self.routine_active = False
             self.stop_btn.setVisible(False)
             self.last_question, self.turn_private = None, False
@@ -1604,7 +1901,22 @@ class AthenaWindow(QMainWindow):
         self.assistant = engine.AssistantEngine(self.callbacks)
         if self.conv_id: self.assistant.restore_history(self.engine_turns(self.conv_id))
         self.set_run_button("on"); self.set_status("Chargement des modèles..."); self.refresh_hint(); self.refresh_welcome()
+        self.show_loading("modele", f"Chargement du modèle {engine.MODEL_NAME}…")      # tout de suite, sans fondu : l'interface n'est jamais vue utilisable avant
         threading.Thread(target=self.assistant.start, args=(self.mic_on, self.audio_in or None, self.audio_out or None), daemon=True).start()
+
+    def show_loading(self, kind, text, fade_in=False):
+        """Écran de chargement par-dessus l'interface (voir LoadingOverlay) ; l'interface dessous est désactivée."""
+        self.load_overlay.setGeometry(self.root.geometry())
+        self.root.setEnabled(False)
+        self._welcome_visible(False)             # le titre « Athena » de l'accueil ne se mélange pas à l'icône
+        self.load_overlay.start(kind, text, fade_in)
+
+    def _welcome_visible(self, on):
+        self.welcome_title.setVisible(on); self.welcome_sub.setVisible(on)
+
+    def _loading_closed(self):
+        self.root.setEnabled(True); self._welcome_visible(True)
+        if not self.closing: self.text_input.setFocus()
 
     def on_run_click(self):
         if self.assistant is None: self.start_ia()
@@ -1613,6 +1925,7 @@ class AthenaWindow(QMainWindow):
         """Ferme Athena proprement : arrête le moteur, libère la VRAM (décharge le modèle d'Ollama), puis ferme la fenêtre."""
         if self.closing: return
         self.closing = True
+        if self.pull: self.pull["cancel"].set()           # un téléchargement de modèle s'arrête (Ollama reprendra là où il en était)
         self.set_status("Fermeture...")
         a, self.assistant = self.assistant, None
         def work():
@@ -1638,6 +1951,7 @@ class AthenaWindow(QMainWindow):
         self.refresh_mic(); self.refresh_hint(); self.refresh_welcome()
         if self.assistant:
             if on:
+                if not self.assistant.audio_ready: self.show_loading("voix", "Chargement de la voix…", fade_in=True)
                 threading.Thread(target=self.assistant.enable_oral, args=(self.audio_in or None, self.audio_out or None), daemon=True).start()
             else:
                 self.assistant.disable_oral(); self.set_status("Mode écrit activé")
@@ -1731,6 +2045,7 @@ class AthenaWindow(QMainWindow):
     def paste_files(self):
         """Ctrl+V : si le presse-papiers contient un fichier copié dans l'Explorateur (et pas du texte), on le joint comme avec le trombone.
         Retourne True si un fichier a été joint (le texte ordinaire se colle normalement)."""
+        if self.load_overlay.isVisible(): return True        # chargement en cours : rien n'est joint ni collé
         md = QApplication.clipboard().mimeData()
         if not md or not md.hasUrls(): return False
         paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
@@ -1751,6 +2066,7 @@ class AthenaWindow(QMainWindow):
         return [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
 
     def dragEnterEvent(self, e):
+        if self.load_overlay.active or self.load_overlay.isVisible(): return
         if self._dropped_files(e):
             e.acceptProposedAction(); self.drop_overlay.setGeometry(self.root.rect()); self.drop_overlay.raise_(); self.drop_overlay.show()
 
