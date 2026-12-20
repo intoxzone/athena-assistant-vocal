@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPen, QPixmap, QRadialGradient, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget, QLabel)
 
@@ -170,23 +170,35 @@ class LoadingOverlay(QWidget):
         o = self.opacity
         p.fillRect(self.rect(), QColor(18, 19, 21, int(208 * o)))           # voile : l'interface se devine dessous
         beat = (math.sin((time.monotonic() - self._t0) * 2 * math.pi / self.PERIOD) + 1) / 2     # 0 → 1 → 0
-        cx, cy = self.width() / 2, self.height() / 2 - 20
-        base = max(64, min(140, min(self.width(), self.height()) // 5))
+        base = max(64, min(120, min(self.width(), self.height()) // 6))
+        p.setFont(make_font(15, 500))
+        fm = p.fontMetrics()
+        text_h = fm.height() if self.text else 0
+        halo_max = base * 1.04 * 1.30                                          # rayon du halo au plus fort de la pulsation
+        card_w = min(self.width() - 40, max(2 * halo_max + 40, fm.horizontalAdvance(self.text) + 64 if self.text else 0))
+        card_h = 2 * halo_max + 28 + (text_h + 12 if self.text else 0)
+        card = QRectF((self.width() - card_w) / 2, (self.height() - card_h) / 2, card_w, card_h)
+        cx, cy = card.center().x(), card.top() + 14 + halo_max
+        p.setOpacity(o)                                                        # cadre : logo, halo et message ensemble
+        path = QPainterPath(); path.addRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), 20, 20)
+        p.setPen(QPen(QColor(BORDER), 1)); p.setBrush(QColor(SURFACE)); p.drawPath(path)
+        p.save(); p.setClipPath(path)
         size = base * (0.94 + 0.10 * beat)
         halo = size * (0.95 + 0.35 * beat)                                    # halo orange qui respire
         g = QRadialGradient(cx, cy, halo)
         accent = QColor(ACCENT)
         for pos, a in ((0.0, 0.0), (0.55, 0.0), (0.72, 0.30 + 0.25 * beat), (1.0, 0.0)):
-            c = QColor(accent); c.setAlphaF(a * o); g.setColorAt(pos, c)
+            c = QColor(accent); c.setAlphaF(a); g.setColorAt(pos, c)
         p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QRectF(cx - halo, cy - halo, 2 * halo, 2 * halo))
-        p.setOpacity(o)
+        p.restore()
         if not self.pix.isNull():
             p.drawPixmap(QRectF(cx - size / 2, cy - size / 2, size, size), self.pix, QRectF(self.pix.rect()))
         else:                                                                  # icône introuvable : un rond orange
-            p.setBrush(accent); p.drawEllipse(QRectF(cx - size / 4, cy - size / 4, size / 2, size / 2))
+            p.setPen(Qt.NoPen); p.setBrush(accent); p.drawEllipse(QRectF(cx - size / 4, cy - size / 4, size / 2, size / 2))
         if self.text:
-            p.setPen(QColor(TEXT_2)); p.setFont(make_font(15, 500))
-            p.drawText(QRectF(0, cy + base * 0.75, self.width(), 40), Qt.AlignHCenter | Qt.AlignTop, self.text)
+            p.setPen(QColor(TEXT_2))
+            r = QRectF(card.left() + 20, card.bottom() - 16 - text_h, card.width() - 40, text_h)
+            p.drawText(r, Qt.AlignCenter, fm.elidedText(self.text, Qt.ElideRight, int(r.width())))
 
 
 class ProgressBar(QWidget):
@@ -251,7 +263,7 @@ class AthenaWindow(QMainWindow):
         # ----- état (les mêmes variables que l'ancienne interface)
         self.assistant = None
         self.mic_on = False
-        self.pending_sources, self.pending_actions, self.pending_agenda, self.pending_mails, self.pending_veille, self.pending_note = [], [], None, None, None, None
+        self.pending_sources, self.pending_actions, self.pending_agenda, self.pending_mails, self.pending_veille, self.pending_note, self.pending_weather = [], [], None, None, None, None, None
         prefs = engine.load_prefs()
         audio_pref = prefs.get("audio") if isinstance(prefs.get("audio"), dict) else {}
         self.audio_in, self.audio_out = str(audio_pref.get("input") or ""), str(audio_pref.get("output") or "")
@@ -291,6 +303,7 @@ class AthenaWindow(QMainWindow):
             "on_reminder": lambda t: self.ui_queue.put(("reminder", t)), "on_reminders": lambda l: self.ui_queue.put(("reminders", l)), "on_usage": lambda i: self.ui_queue.put(("usage", i)), "on_tavily": lambda i: self.ui_queue.put(("tavily", i)),
             "on_document": lambda i: self.ui_queue.put(("document", i)), "on_routine": lambda a: self.ui_queue.put(("routine", bool(a))),
             "on_action": lambda n: self.ui_queue.put(("action", n)), "on_agenda": lambda d: self.ui_queue.put(("agenda", d)),
+            "on_weather": lambda d: self.ui_queue.put(("weather", d)),
             "on_mails": lambda d: self.ui_queue.put(("mails", d)), "on_veille": lambda d: self.ui_queue.put(("veille", d)),
             "on_quit": lambda: self.ui_queue.put(("quit", "")), "on_tokens": lambda i: self.ui_queue.put(("tokens", i)),
             "on_loaded": lambda k: self.ui_queue.put(("loaded", k)),
@@ -1508,6 +1521,79 @@ class AthenaWindow(QMainWindow):
         for line in data.get("errors") or []: ol.addWidget(Text(line, 14, TEXT_2, sel=True, wrap=True))
         return out
 
+    @staticmethod
+    def weather_look(code):
+        """Icône et couleur selon le code météo officiel (WMO) d'Open-Meteo."""
+        if not isinstance(code, int): return "device_thermostat", TEXT_2
+        if code in (0, 1): return "wb_sunny", WEATHER_SUN
+        if code == 2: return "wb_cloudy", "#D9C48A"
+        if code == 3: return "cloud", WEATHER_GREY
+        if code in (45, 48): return "foggy", WEATHER_GREY
+        if 51 <= code <= 57: return "grain", "#7DB4E6"
+        if 61 <= code <= 67 or 80 <= code <= 82: return "beach_access", WEATHER_RAIN
+        if 71 <= code <= 77 or code in (85, 86): return "ac_unit", "#CFE3F5"
+        if code >= 95: return "thunderstorm", "#B39DDB"
+        return "device_thermostat", TEXT_2
+
+    def weather_card(self, data):
+        """Carte météo : une journée (grande icône, températures, pastilles pluie / vent / soleil) ou plusieurs (une ligne par jour)."""
+        deg = lambda x: "?" if x is None else f"{round(x)}°"
+        dec = lambda x: f"{x:.1f}".replace(".", ",")
+        where = data.get("place") or ""
+        if data.get("region"): where += f", {data['region']}"
+        out = Box(bg=AGENDA_BG[0], radius=16); ol = vlay(out, (20, 16, 20, 12), 12)
+        days = data["days"]
+
+        def chip(icon, color, label):
+            c = Box(bg=AGENDA_BG[1], radius=10); cl = hlay(c, (10, 6, 12, 6), 6)
+            cl.addWidget(Icon(icon, 16, color)); cl.addWidget(Text(label, 13, TEXT)); return c
+
+        if len(days) == 1 and not data.get("span"):
+            d, now = days[0], data.get("now")
+            icon, color = self.weather_look(d["code"])
+            mid = QWidget(); ml = vlay(mid, (0, 0, 0, 0), 2)
+            desc = d.get("desc") or ""
+            ml.addWidget(Text(desc[:1].upper() + desc[1:], 20, TEXT, 600, wrap=True))
+            ml.addWidget(Text("  ·  ".join(x for x in (where, d.get("label")) if x), 13, TEXT_2, wrap=True))
+            mid._expand = True
+            right = QWidget(); rl = vlay(right, (0, 0, 0, 0), 0)
+            if now and now.get("temp") is not None:
+                rl.addWidget(Text(deg(now["temp"]), 32, TEXT, 600, align=Qt.AlignRight))
+                small = (f"ressenti {deg(now['feels'])}  ·  " if now.get("feels") is not None else "") + f"{deg(d['tmin'])} / {deg(d['tmax'])}"
+            else:
+                rl.addWidget(Text(f"{deg(d['tmin'])} / {deg(d['tmax'])}", 30, TEXT, 600, align=Qt.AlignRight))
+                small = "min / max"
+            rl.addWidget(Text(small, 12, TEXT_2, align=Qt.AlignRight))
+            ol.addWidget(row(Icon(icon, 56, color), mid, right, spacing=16))
+            chips = []
+            mm, prob = d.get("mm"), d.get("prob")
+            if (mm or 0) >= 0.5 or (prob or 0) >= 20:
+                chips.append(chip("water_drop", WEATHER_RAIN, "  ·  ".join(x for x in ((f"{dec(mm)} mm" if mm is not None else ""),
+                                                                                   (f"{round(prob)} %" if prob is not None else "")) if x)))
+            elif mm is not None or prob is not None:
+                chips.append(chip("water_drop", TEXT_2, "Pas de pluie"))
+            if d.get("wind") is not None:
+                chips.append(chip("air", ICON_GREY, f"{round(d['wind'])} km/h" + (f"  ·  rafales {round(d['gusts'])}" if d.get("gusts") is not None else "")))
+            if d.get("sunrise") and d.get("sunset"):
+                chips.append(chip("wb_twilight", WEATHER_SUN, f"{d['sunrise']}  →  {d['sunset']}"))
+            if chips:
+                fw = QWidget(); fl = FlowLayout(8); fw.setLayout(fl); fl.setContentsMargins(0, 0, 0, 0)
+                for c in chips: fl.addWidget(c)
+                ol.addWidget(fw)
+        else:
+            ol.addWidget(Text("  ·  ".join(x for x in (where, data.get("span")) if x), 15, TEXT, 600, wrap=True))
+            for d in days:
+                icon, color = self.weather_look(d["code"])
+                label = Text(d.get("label") or "", 14, TEXT, 600); label.setFixedWidth(150)
+                desc = Text(d.get("desc") or "", 14, ANSWER, wrap=True); desc._expand = True
+                items = [label, Icon(icon, 24, color), desc]
+                if (d.get("mm") or 0) >= 0.5 or (d.get("prob") or 0) >= 50:
+                    items += [Icon("water_drop", 14, WEATHER_RAIN), Text(f"{round(d['prob'] or 0)} %", 13, WEATHER_RAIN)]
+                temps = Text(f"{deg(d['tmin'])} / {deg(d['tmax'])}", 14, TEXT, 600, align=Qt.AlignRight); temps.setFixedWidth(84)
+                ol.addWidget(row(*items, temps, spacing=10))
+        ol.addWidget(Text("Source : Open-Meteo.com", 11, TEXT_2, align=Qt.AlignRight))
+        return out
+
     def agenda_cards(self, data):
         out = QWidget(); ol = vlay(out, (0, 0, 0, 0), 10)
 
@@ -1533,11 +1619,16 @@ class AthenaWindow(QMainWindow):
             ol.addWidget(row(Dot(9, AGENDA_MINE), Text("Mes agendas", 12, TEXT_2), Dot(9, AGENDA_SHARED), Text("Partagés avec moi", 12, TEXT_2), None, spacing=8))
         return out
 
-    def ai_block(self, text, sources=None, actions=None, agenda=None, mails=None, veille_data=None, note=None):
+    def ai_block(self, text, sources=None, actions=None, agenda=None, mails=None, veille_data=None, note=None, weather=None):
         w = QWidget(); l = vlay(w, (0, 0, 0, 0), 14)
         l.addWidget(row(Dot(10, ACCENT), Text("Athena", 14, TEXT, 600), None, spacing=8))
         body = QWidget(); bl = vlay(body, (0, 0, 0, 0), 12)
-        if agenda:
+        if weather:                                    # carte météo : titre de la routine éventuel, réponse « Oui / Non » éventuelle, puis la carte
+            head = text.partition("\n\n")[0] if "\n\n" in text else ""
+            for line in (head, weather.get("lead")):
+                if line: bl.addWidget(Text(line, 17, ANSWER, sel=True, wrap=True))
+            bl.addWidget(self.weather_card(weather))
+        elif agenda:
             bl.addWidget(Text(text.partition("\n\n")[0], 17, ANSWER, sel=True, wrap=True)); bl.addWidget(self.agenda_cards(agenda))
         elif mails:
             bl.addWidget(Text(text, 17, ANSWER, sel=True, wrap=True)); bl.addWidget(self.mail_cards(mails))
@@ -1634,6 +1725,18 @@ class AthenaWindow(QMainWindow):
     @staticmethod
     def veille_ok(d): return isinstance(d, dict) and isinstance(d.get("models"), list) and isinstance(d.get("articles"), list)
 
+    @staticmethod
+    def weather_ok(d):
+        """Carte météo : forme stricte (fabriquée par le code) ; sinon la réponse reste en texte."""
+        num = lambda x: x is None or (isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < 1e7)
+        txt = lambda x: x is None or isinstance(x, str)
+        if not (isinstance(d, dict) and isinstance(d.get("days"), list) and 1 <= len(d["days"]) <= 8): return False
+        if not all(txt(d.get(k)) for k in ("place", "region", "lead", "span")): return False
+        now = d.get("now")
+        if now is not None and not (isinstance(now, dict) and all(num(now.get(k)) for k in ("temp", "feels", "code")) and txt(now.get("desc"))): return False
+        return all(isinstance(x, dict) and all(num(x.get(k)) for k in ("code", "tmin", "tmax", "mm", "prob", "wind", "gusts"))
+                   and all(txt(x.get(k)) for k in ("label", "desc", "sunrise", "sunset")) for x in d["days"])
+
     def render_turn(self, t):
         """Un échange de l'historique redessiné COMME À L'ORIGINE (texte, capsules, cartes, boutons, sources)."""
         w = QWidget(); w.lay = vlay(w, (0, 0, 0, 0), 16)
@@ -1644,7 +1747,8 @@ class AthenaWindow(QMainWindow):
                                   extra.get("agenda") if self.agenda_ok(extra.get("agenda")) else None,
                                   extra.get("mails") if self.mails_ok(extra.get("mails")) else None,
                                   extra.get("veille") if self.veille_ok(extra.get("veille")) else None,
-                                  extra.get("note") if extra.get("note") in NOTE_TEXTS else None)
+                                  extra.get("note") if extra.get("note") in NOTE_TEXTS else None,
+                                  extra.get("weather") if self.weather_ok(extra.get("weather")) else None)
             if not t.get("part"): w.lay.addWidget(self.question_text(t["q"]))
             w.lay.addWidget(block)
         except Exception as ex:
@@ -1819,7 +1923,7 @@ class AthenaWindow(QMainWindow):
                 self.hide_pending(); self.current_turn = None
         elif msg_type == "user_text":
             self.hide_pending(); self.show_chat()
-            self.pending_sources, self.pending_actions, self.pending_agenda, self.pending_mails, self.pending_veille, self.pending_note = [], [], None, None, None, None
+            self.pending_sources, self.pending_actions, self.pending_agenda, self.pending_mails, self.pending_veille, self.pending_note, self.pending_weather = [], [], None, None, None, None, None
             self.last_question, self.turn_private = data, False
             self.current_turn = self.new_turn(self.question_text(data))
         elif msg_type == "quit":
@@ -1830,6 +1934,8 @@ class AthenaWindow(QMainWindow):
             self.pending_agenda = data if self.agenda_ok(data) else None
         elif msg_type == "veille":
             self.pending_veille = data if self.veille_ok(data) else None
+        elif msg_type == "weather":
+            self.pending_weather = data if self.weather_ok(data) else None
         elif msg_type == "mails":
             self.pending_mails = data if self.mails_ok(data) else None
         elif msg_type == "tavily":
@@ -1863,11 +1969,12 @@ class AthenaWindow(QMainWindow):
             self.hide_pending(); self.show_chat()
             if self.current_turn is None: self.current_turn = self.new_turn()
             self.current_turn.lay.addWidget(self.ai_block(data, self.pending_sources, self.pending_actions, self.pending_agenda,
-                                                         self.pending_mails, self.pending_veille, self.pending_note))
+                                                         self.pending_mails, self.pending_veille, self.pending_note, self.pending_weather))
             self.scroll_to_end()
             extra = {"actions": self.pending_actions, "agenda": self.pending_agenda, "mails": self.pending_mails,
-                     "veille": self.pending_veille, "note": self.pending_note}
+                     "veille": self.pending_veille, "note": self.pending_note, "weather": self.pending_weather}
             self.pending_actions, self.pending_agenda, self.pending_mails, self.pending_veille, self.pending_note = [], None, None, None, None
+            self.pending_weather = None
             question, saved, part = self.last_question, data, None
             if question is None and self.routine_active:
                 title, sep, rest = data.partition("\n\n")

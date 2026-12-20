@@ -572,6 +572,13 @@ def _hour_fr(iso):
     except (TypeError, ValueError, IndexError): return "?"
 
 
+def routine_weather_data(w, city):
+    """Données de la carte météo pour la météo du jour de la routine (même forme que meteo.weather_data)."""
+    day = {"code": w.get("code"), "tmin": w.get("tmin"), "tmax": w.get("tmax"), "mm": w.get("rain_mm"), "prob": w.get("rain_prob"),
+           "wind": w.get("wind"), "gusts": w.get("gusts"), "sunrise": w.get("sunrise"), "sunset": w.get("sunset")}
+    return meteo.weather_data(city, [meteo.day_data(day, "Aujourd'hui", with_sun=True)], now={"temp": w.get("now")})
+
+
 def weather_text(w, city):
     """(texte affiché, phrase dite) pour la météo du jour. La phrase dite est courte."""
     desc = _WMO.get(w.get("code"), "temps variable")
@@ -754,6 +761,12 @@ class AssistantEngine:
         """Envoie à l'interface l'agenda sous forme de données (capsules par jour). Facultatif : callback on_agenda."""
         if 'on_agenda' in self.callbacks:
             try: self.callbacks['on_agenda'](data)
+            except Exception: pass
+
+    def _emit_weather(self, data):
+        """Envoie à l'interface la météo sous forme de données (carte avec icône). Facultatif : callback on_weather."""
+        if data and 'on_weather' in self.callbacks:
+            try: self.callbacks['on_weather'](data)
             except Exception: pass
 
     def _emit_private(self):
@@ -1777,6 +1790,7 @@ class AssistantEngine:
         if block.get("private"): self._emit_private()                 # contenu confidentiel (agenda) : pas écrit dans history.json
         if block.get("action"): self._emit_action(block["action"])
         if block.get("agenda"): self._emit_agenda(block["agenda"])
+        if block.get("weather"): self._emit_weather(block["weather"])
         if block.get("mails") and block["mails"]["boxes"]: self._emit_mails(block["mails"])
         if block.get("veille"): self._emit_veille(block["veille"])
         body = tidy_text(block["body"]) if block.get("tidy") else block["body"]       # seulement le texte écrit par Qwen : la météo, les mails... gardent leurs lignes
@@ -1949,10 +1963,11 @@ class AssistantEngine:
                 try:
                     if k == "meteo" and part.get("ville"):
                         res = futures[i].result()
-                        block = {"title": title, "body": res["text"], "spoken": res["spoken"]}
+                        block = {"title": title, "body": res["text"], "spoken": res["spoken"], "weather": res.get("data")}
                     elif k == "meteo":
-                        screen, spoken = weather_text(futures[i].result(), JOB_CITY)
-                        block = {"title": title, "body": screen, "spoken": spoken}
+                        w = futures[i].result()
+                        screen, spoken = weather_text(w, JOB_CITY)
+                        block = {"title": title, "body": screen, "spoken": spoken, "weather": routine_weather_data(w, JOB_CITY)}
                     elif k == "agenda":
                         events, errors, n_cal = futures[i].result()
                         tomorrow = part.get("jour") == "demain"
@@ -2574,6 +2589,7 @@ class AssistantEngine:
                     self._say_if_oral("Je n'ai pas pu avoir la météo.")
                     return f"Je n'ai pas pu donner la météo : {e}."
                 self._log("[Météo] réponse écrite par le code (" + ("lieu demandé" if wreq["places"] else "lieu par défaut") + ")")
+                self._emit_weather(res.get("data"))
                 self._say_if_oral(res["spoken"])
                 return res["text"]
         return None

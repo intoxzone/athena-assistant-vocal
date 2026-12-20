@@ -227,6 +227,33 @@ def _day_lines(d, with_sun=False):
     return lines
 
 
+def _num(x):
+    """Nombre pour l'interface (float), ou None."""
+    try: return None if x is None else round(float(x), 1)
+    except (TypeError, ValueError): return None
+
+
+def day_data(d, label, with_sun=False):
+    """Un jour (ou un moment de la journée) pour la carte météo de l'interface : nombres bruts, l'interface les met en forme."""
+    code = d.get("code")
+    return {"label": label, "code": code if isinstance(code, int) else None, "desc": WMO_FR.get(code, "temps variable"),
+            "tmin": _num(d.get("tmin")), "tmax": _num(d.get("tmax")), "mm": _num(d.get("mm")), "prob": _num(d.get("prob")),
+            "wind": _num(d.get("wind")), "gusts": _num(d.get("gusts")),
+            "sunrise": _hour(d["sunrise"]) if with_sun and d.get("sunrise") else None,
+            "sunset": _hour(d["sunset"]) if with_sun and d.get("sunset") else None}
+
+
+def weather_data(where, days, lead="", now=None, span=""):
+    """Données de la carte météo : {"place", "region", "lead", "span", "now", "days"} (fabriquées par le code, jamais par le modèle)."""
+    place, _, region = str(where).partition(" (")
+    out = {"place": place, "region": region.rstrip(")"), "lead": lead, "span": span, "now": None, "days": days}
+    if now and now.get("temp") is not None:
+        code = now.get("code")
+        out["now"] = {"temp": _num(now.get("temp")), "feels": _num(now.get("feels")), "code": code if isinstance(code, int) else None,
+                      "desc": WMO_FR.get(code, "") if isinstance(code, int) else ""}
+    return out
+
+
 def _build_answer(req, fc, where):
     """{"text", "spoken"} pour la demande `req`, les prévisions `fc` et le nom du lieu `where`."""
     today = (fc["current"].get("time") or fc["days"][0]["date"])[:10]
@@ -275,7 +302,10 @@ def _build_answer(req, fc, where):
             head = (f"Oui, de la {kind} est annoncée : " + ", ".join(_date(d["date"]).split()[0] for d in hit) + "." if hit else f"Non, pas de {kind} annoncée sur cette période.")
             lines.insert(0, head)
             spoken = head
-        return {"text": "\n".join(lines), "spoken": spoken}
+        lead = lines[0] if focus in ("rain", "snow") and when in ("week", "weekend") else ""
+        span = "7 prochains jours" if when == "week" else ("Week-end" if when == "weekend" else "")
+        data = weather_data(where, [day_data(d, day_name(d)) for d in sel], lead=lead, span=span)
+        return {"text": "\n".join(lines), "spoken": spoken, "data": data}
 
     d = sel[0]
     when_fr = day_name(d).lower()
@@ -288,23 +318,25 @@ def _build_answer(req, fc, where):
     desc = WMO_FR.get(block["code"], "temps variable")
     cur = fc["current"]
     lines = []
+    lead, now, with_sun = "", None, (not part and when == "today")
     if focus == "snow":                                # question fermée : réponse directe d'abord
         yes = block["code"] in SNOW_CODES
         first = (f"Oui, de la neige est annoncée {when_fr} {at(where)}." if yes else f"Non, pas de neige annoncée {when_fr} {at(where)}.")
-        lines, spoken, details = [first], first, _day_lines(block)[1:2]
+        lines, spoken, details, lead, with_sun = [first], first, _day_lines(block)[1:2], first, False
     elif focus == "rain":
         if _rainy(block["mm"], block["prob"]):
             first = (f"Oui, il devrait pleuvoir {when_fr} {at(where)} (probabilité {_n(block['prob'])} %"
                      + (f", {_n(block['mm'], 1)} mm)." if (block["mm"] or 0) >= 0.1 else ")."))
         else:
             first = f"Non, pas de pluie prévue {when_fr} {at(where)} (probabilité {_n(block['prob'])} %)."
-        lines, spoken, details = [first], first, _day_lines(block)[1:2]
+        lines, spoken, details, lead, with_sun = [first], first, _day_lines(block)[1:2], first, False
     elif when == "now" and cur.get("temp") is not None:    # « quel temps fait-il ? » : conditions actuelles puis prévision du jour
         now_line = (f"Maintenant : {_n(cur['temp'], 1)} °C" + (f" (ressenti {_n(cur['feels'])} °C)" if cur.get("feels") is not None else "")
                     + f", {WMO_FR.get(cur.get('code'), 'temps variable')}" + (f", vent {_n(cur['wind'])} km/h." if cur.get("wind") is not None else "."))
         lines = [f"{At(where)} :", now_line, f"Aujourd'hui : {desc}."]
         spoken = f"{At(where)}, il fait {_n(cur['temp'])} degrés, {WMO_FR.get(cur.get('code'), 'temps variable')}."
         details = _day_lines(block, with_sun=True)[1:]
+        now, with_sun = cur, True
     else:
         lines = [f"{when_fr.capitalize()} {at(where)} : {desc}."]
         spoken = (f"{when_fr.capitalize()} {at(where)} : {desc}, de {_n(block['tmin'])} à {_n(block['tmax'])} degrés"
@@ -312,7 +344,8 @@ def _build_answer(req, fc, where):
         details = _day_lines(block, with_sun=(not part and when == "today"))[1:]
     lines += details
     lines.append("Source : Open-Meteo.com")
-    return {"text": "\n".join(lines), "spoken": spoken}
+    data = weather_data(where, [day_data(block, when_fr[0].upper() + when_fr[1:], with_sun)], lead=lead, now=now)
+    return {"text": "\n".join(lines), "spoken": spoken, "data": data}
 
 
 def speakable(s, where):

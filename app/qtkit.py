@@ -20,6 +20,7 @@ ACCENT    = "#F55A0D"
 ON_ACCENT = "#1B1C1F"
 DOT_OFF   = "#7C828B"
 ICON_GREY = "#C3C7CD"
+WEATHER_SUN, WEATHER_RAIN, WEATHER_GREY = "#F5B83D", "#5DA9E9", "#AEB4BD"      # carte météo : soleil, pluie, nuages
 AGENDA_MINE   = "#F55A0D"
 AGENDA_SHARED = "#6FA8DC"
 AGENDA_BG     = ("#303338", "#363A40")
@@ -36,7 +37,10 @@ ICONS = {"attach_file": 0xe0b1, "download": 0xe201, "description_outlined": 0xef
          "star": 0xe5f9, "add": 0xe047, "push_pin": 0xe4f4, "push_pin_outlined": 0xf2d7, "delete_outline": 0xe1bb,
          "alarm_outlined": 0xee66, "edit_outlined": 0xf00d, "timer_outlined": 0xf44a, "expand_more": 0xe246,
          "wb_sunny": 0xe6d9, "event": 0xe23e, "mail": 0xe3c3, "work": 0xe6f2, "public": 0xe4f0, "alarm": 0xe072, "auto_awesome": 0xe0b7,
-         "chat": 0xe153, "arrow_downward": 0xe097, "play_arrow": 0xe4cb}
+         "chat": 0xe153, "arrow_downward": 0xe097, "play_arrow": 0xe4cb,
+         # météo (codes lus dans la police avec fontTools)
+         "wb_cloudy": 0xe6d5, "cloud": 0xe16f, "foggy": 0xf0505, "grain": 0xe2e2, "beach_access": 0xe0d6, "ac_unit": 0xe037,
+         "thunderstorm": 0xf07cb, "water_drop": 0xf05a2, "air": 0xe064, "wb_twilight": 0xe6db, "device_thermostat": 0xe1c9}
 _icon_family = "Material Icons"
 
 
