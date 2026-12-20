@@ -11,7 +11,7 @@ Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Modèle](https://img.shields.io/badge/mod%C3%A8le-Qwen%203.5%20via%20Ollama-F55A0D)
 ![Local](https://img.shields.io/badge/IA-100%20%25%20locale-2ea44f)
-![Version](https://img.shields.io/badge/version-0.11.1%20b%C3%AAta-F55A0D)
+![Version](https://img.shields.io/badge/version-0.12.0%20b%C3%AAta-F55A0D)
 ![Licence](https://img.shields.io/badge/licence-MIT-lightgrey)
 
 [Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
