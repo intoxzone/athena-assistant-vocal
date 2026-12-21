@@ -405,23 +405,62 @@ def set_model_name(name):
     config.MODEL_NAME = name
 
 
-def save_model_choice(name):
-    """Écrit le modèle dans config.toml, section [llm] (le reste du fichier, commentaires compris, est gardé ; relu pour vérifier).
-    Fichier absent : il est créé avec ce seul réglage. Retourne True si c'est écrit."""
+def _save_config(values):
+    """Écrit des réglages dans config.toml : {section: {clé: valeur}} (le reste du fichier, commentaires compris, est gardé ; relu pour
+    vérifier). Fichier absent : il est créé avec ces seuls réglages. Retourne le nom de l'exception si rien n'a pu être écrit, sinon None."""
     import configurer                     # écrit déjà config.toml pour l'assistant de configuration (modifier_toml)
     path = CONFIG_PATH
     brut = ""
     if os.path.isfile(path):
         with open(path, encoding="utf-8-sig", newline="") as f: brut = f.read()
     crlf = "\r\n" in brut
-    texte = brut.replace("\r\n", "\n")
-    try: nouveau = configurer.modifier_toml(texte, "llm", {"modele": name})
+    texte = nouveau = brut.replace("\r\n", "\n")
+    try:
+        for section, vals in values.items(): nouveau = configurer.modifier_toml(nouveau, section, vals)
     except Exception as e:
-        print(f"[Modèle] config.toml non modifié ({type(e).__name__}) : écris modele = \"{name}\" dans la section [llm].")
-        return False
-    if nouveau == texte and brut: return True
+        return type(e).__name__
+    if nouveau == texte and brut: return None
     with open(path + ".tmp", "w", encoding="utf-8", newline="") as f: f.write(nouveau.replace("\n", "\r\n") if crlf else nouveau)
     os.replace(path + ".tmp", path)
+    return None
+
+
+def home_place():
+    """Ville par défaut (météo, routine du matin, offres d'emploi) : {"name", "lat", "lon"}."""
+    return {"name": JOB_CITY, "lat": ROUTINE_LAT, "lon": ROUTINE_LON}
+
+
+def set_home_place(name, lat, lon):
+    """Change la ville par défaut tout de suite ET dans config.toml ([emploi] ville, [routine] latitude / longitude).
+    Retourne True si c'est écrit (sinon la ville ne vaut que pour ce lancement)."""
+    global JOB_CITY, ROUTINE_LAT, ROUTINE_LON
+    name, lat, lon = str(name).strip()[:80], round(float(lat), 4), round(float(lon), 4)
+    if not name or not (-90 <= lat <= 90 and -180 <= lon <= 180): raise ValueError("lieu invalide")
+    JOB_CITY, ROUTINE_LAT, ROUTINE_LON = name, lat, lon
+    config.JOB_CITY, config.ROUTINE_LAT, config.ROUTINE_LON = name, lat, lon
+    err = _save_config({"emploi": {"ville": name}, "routine": {"latitude": lat, "longitude": lon}})
+    if err:
+        print(f"[Lieu] config.toml non modifié ({err}) : la ville ne vaut que jusqu'à la fermeture d'Athena.")
+        return False
+    print("[Lieu] ville par défaut enregistrée dans config.toml.")       # jamais le nom ni les coordonnées dans le journal
+    return True
+
+
+def set_window_maximized(on):
+    """Ouverture agrandie ou non : tout de suite et dans config.toml ([affichage] agrandie). Retourne True si c'est écrit."""
+    global WINDOW_MAXIMIZED
+    WINDOW_MAXIMIZED = config.WINDOW_MAXIMIZED = bool(on)
+    err = _save_config({"affichage": {"agrandie": bool(on)}})
+    if err: print(f"[Affichage] config.toml non modifié ({err}) : le choix ne vaut que pour ce lancement.")
+    return not err
+
+
+def save_model_choice(name):
+    """Écrit le modèle dans config.toml, section [llm] (voir _save_config). Retourne True si c'est écrit."""
+    err = _save_config({"llm": {"modele": name}})
+    if err:
+        print(f"[Modèle] config.toml non modifié ({err}) : écris modele = \"{name}\" dans la section [llm].")
+        return False
     return True
 
 
@@ -680,6 +719,9 @@ def launch_agenda_connect():
     return bat
 
 
+WEATHER_FOLLOW_S = 600          # « et demain ? » compris comme une suite de la météo pendant 10 minutes
+
+
 class AssistantEngine:
     def __init__(self, callbacks):
         self.callbacks = callbacks
@@ -707,6 +749,7 @@ class AssistantEngine:
         self._last_query = ""                      # dernière recherche (pour « plus de sources »)
         self._last_sources = []                    # liens de la dernière réponse (pour « lis le premier lien »)
         self._pending_turns = None                 # discussion à restaurer dès que le moteur est démarré (voir restore_history)
+        self._last_weather = None                  # (demande, heure) de la dernière météo : pour « et demain ? » juste après
         self._doc = None                           # dernier article lu en mode documentaire (pour « développe », « plus long »...)
         self._pdf_used_model = False               # la réponse au PDF a-t-elle été rédigée par le modèle (sinon pas de mention « d'après le PDF »)
         self._pdf = None                           # PDF joint (texte de ses pages, en mémoire seulement) : les questions portent dessus tant qu'il est joint
@@ -1555,6 +1598,8 @@ class AssistantEngine:
             if self._sources: self._last_sources = list(self._sources)
             self._sources = []
             self._wanted = wanted_sources(text)
+            last_weather, self._last_weather = self._last_weather, None     # une suite de météo n'est comprise que juste après
+            if last_weather and time.monotonic() - last_weather[1] > WEATHER_FOLLOW_S: last_weather = None
             self.conversation_history[0]["content"] = self._build_system_prompt()
             messages = list(self.conversation_history) + [{"role": "user", "content": text}]
             tools = [{"type": "function", "function": {"name": "search_web", "description": "Recherche sur internet. À utiliser pour toute actualité, sport, résultats, événements récents, prix, météo, personnalités, ou toute information susceptible d'avoir changé depuis ton entraînement.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Mots-clés de recherche courts et précis, avec l'année si c'est pertinent"}}, "required": ["query"]}}}]
@@ -1570,7 +1615,7 @@ class AssistantEngine:
                                      or not self._last_sources) else sources_read_request(text, SOURCES_READ)   # « résume tout » après une recherche
                 mail_req = not (routine_req or agenda_period or veille_req or page_url or sources_n) and is_mail_request(text)
                 job_req = not (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req) and is_job_request(text)
-                quick = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req) else self._quick_tools(text)
+                quick = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req) else self._quick_tools(text, last_weather and last_weather[0])
                 pdf_req = self._pdf is not None and not (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or quick is not None)   # un PDF est joint : la question porte dessus
                 doc = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or quick is not None or pdf_req) else self._documentary_request(text)
                 forced = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or doc or quick is not None or pdf_req) else self._forced_query(text)
@@ -2559,7 +2604,7 @@ class AssistantEngine:
     def _say_if_oral(self, spoken):
         if self.mode == "oral" and spoken: self._say(spoken)
 
-    def _quick_tools(self, text):
+    def _quick_tools(self, text, last_weather=None):
         """Rappels / minuteurs / réveils, calculs et conversions, météo à la demande : réponses fabriquées par le CODE, sans modèle (donc sans
         invention ni erreur de calcul). Retourne le texte à afficher, ou None si le message n'est aucune de ces demandes."""
         if REMINDERS_ACTIVE:
@@ -2579,16 +2624,25 @@ class AssistantEngine:
                 self._say_if_oral(res["spoken"])
                 return res["text"]
         if METEO_DIRECT:
-            wreq = meteo.parse_weather_request(text)
+            wreq = meteo.parse_weather_request(text) or meteo.parse_weather_followup(text, last_weather)
             if wreq:
                 self._set_status("Recherche de la météo...")
                 try:
                     res = meteo.weather_answer(wreq, JOB_CITY, ROUTINE_LAT, ROUTINE_LON)
+                except meteo.PlaceNotFound as e:
+                    if wreq.get("followup"):                  # « et pour le travail ? » : pas une question de météo, chemin normal
+                        self._log("[Météo] suite non reconnue (lieu inconnu) : chemin normal")
+                        return None
+                    self._log(f"[Météo] {e}")
+                    self._say_if_oral("Je n'ai pas pu avoir la météo.")
+                    return f"Je n'ai pas pu donner la météo : {e}."
                 except meteo.MeteoError as e:
                     self._log(f"[Météo] {e}")
                     self._say_if_oral("Je n'ai pas pu avoir la météo.")
                     return f"Je n'ai pas pu donner la météo : {e}."
-                self._log("[Météo] réponse écrite par le code (" + ("lieu demandé" if wreq["places"] else "lieu par défaut") + ")")
+                self._log("[Météo] réponse écrite par le code (" + ("lieu demandé" if wreq["places"] else "lieu par défaut")
+                          + (", suite de la question d'avant" if wreq.get("followup") else "") + ")")
+                self._last_weather = ({k: v for k, v in wreq.items() if k != "followup"}, time.monotonic())
                 self._emit_weather(res.get("data"))
                 self._say_if_oral(res["spoken"])
                 return res["text"]
@@ -2764,6 +2818,7 @@ class AssistantEngine:
             self._pending_turns = None
             self._sources, self._last_sources, self._last_query = [], [], ""
             self._doc = None
+            self._last_weather = None
         self.detach_pdf()                                  # nouvelle discussion : le PDF joint est fermé
 
     def restore_history(self, turns):
@@ -2776,6 +2831,7 @@ class AssistantEngine:
             self.conversation_history = [self.conversation_history[0]]
             self._sources, self._last_sources, self._last_query = [], [], ""
             self._doc = None
+            self._last_weather = None
             self._apply_turns(turns)
         self.detach_pdf()                                  # on reprend une ancienne discussion : pas de PDF joint
 

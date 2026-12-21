@@ -85,6 +85,7 @@ DOC_FULL_MAX_CHARS = 90000
 DOC_WIKIDATA = True                # fiche de faits Wikidata (dates, lieux, noms) donnée au modèle avec l'article        # exposé « complet » (plan, longueur, « détaillé ») : l'article entier est lu par morceaux, jusqu'à ce nombre de caractères
 NOTE_MEMORY = True                # mention « réponse de mémoire, non vérifiée » sous les réponses de connaissance faites sans recherche
 NOTE_MEMORY_MIN_WORDS = 25        # ... seulement si la réponse compte au moins ce nombre de mots (pas pour « bonjour », « merci »...)
+WINDOW_MAXIMIZED = True          # la fenêtre s'ouvre agrandie (réglage [affichage] agrandie ; false = taille_fenetre % de l'écran)
 WINDOW_PERCENT = 73               # taille de la fenêtre, en % de la largeur et de la hauteur de l'écran (réglage [affichage] taille_fenetre)
 BRAVE_COUNTER = True              # compter les recherches faites avec l'API Brave et les afficher en haut (réglage [affichage] compteur_brave)
 BRAVE_QUOTA = 1000                # quota gratuit mensuel de Brave (environ 1 000 recherches ; réglage [recherche] quota_brave)
@@ -281,6 +282,7 @@ _CONFIG_MAP = [
     ("documentaire", "max_caracteres_complet", "DOC_FULL_MAX_CHARS", int, (10000, 300000)),
     ("documentaire", "wikidata", "DOC_WIKIDATA", bool, None),
     ("affichage", "taille_fenetre",  "WINDOW_PERCENT",     int,   (40, 100)),
+    ("affichage", "agrandie",        "WINDOW_MAXIMIZED",   bool,  None),
     ("affichage", "compteur_brave",  "BRAVE_COUNTER",      bool,  None),
     ("recherche", "quota_brave",     "BRAVE_QUOTA",        int,   (1, 10000000)),
     ("recherche", "moteur_quota",    "BRAVE_QUOTA_ENGINE", str,   None),

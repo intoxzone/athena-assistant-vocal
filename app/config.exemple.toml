@@ -157,6 +157,7 @@ wikipedia      = "fr.wikipedia.org"  # seul un site *.wikipedia.org est accepté
 phrases        = 18                  # longueur d'un exposé quand tu n'en demandes aucune (en phrases)
 
 [affichage]
+agrandie              = true         # true = Athena s'ouvre agrandie (plein écran, barre de titre gardée) ; false = taille_fenetre ci-dessous
 taille_fenetre        = 73           # taille de la fenêtre au démarrage, en % de la largeur ET de la hauteur de l'écran (40 à 100)
 # Mention sous une réponse de CONNAISSANCE faite sans aucune recherche : « Réponse de mémoire, non vérifiée : elle peut contenir des erreurs. »
 mention_memoire       = true

@@ -12,11 +12,12 @@ import time
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut
+from PySide6.QtGui import QColor, QConicalGradient, QDesktopServices, QLinearGradient, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget, QLabel)
 
 import engine
+import meteo
 import history
 import documents
 import reminders
@@ -174,30 +175,54 @@ class LoadingOverlay(QWidget):
         p.setFont(make_font(15, 500))
         fm = p.fontMetrics()
         text_h = fm.height() if self.text else 0
-        halo_max = base * 1.04 * 1.30                                          # rayon du halo au plus fort de la pulsation
-        card_w = min(self.width() - 40, max(2 * halo_max + 40, fm.horizontalAdvance(self.text) + 64 if self.text else 0))
-        card_h = 2 * halo_max + 28 + (text_h + 12 if self.text else 0)
-        card = QRectF((self.width() - card_w) / 2, (self.height() - card_h) / 2, card_w, card_h)
-        cx, cy = card.center().x(), card.top() + 14 + halo_max
-        p.setOpacity(o)                                                        # cadre : logo, halo et message ensemble
-        path = QPainterPath(); path.addRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), 20, 20)
-        p.setPen(QPen(QColor(BORDER), 1)); p.setBrush(QColor(SURFACE)); p.drawPath(path)
-        p.save(); p.setClipPath(path)
-        size = base * (0.94 + 0.10 * beat)
-        halo = size * (0.95 + 0.35 * beat)                                    # halo orange qui respire
-        g = QRadialGradient(cx, cy, halo)
+        text_w = fm.horizontalAdvance(self.text) if self.text else 0
+        icon_r, gap = base * 1.04 / 2, 16                                     # rayon de l'icône au plus fort de la pulsation
+        block_h = 2 * icon_r + (gap + text_h if self.text else 0)             # icône + message, centrés ensemble dans le rond
+        radius = max(block_h / 2 + 42, math.hypot(text_w / 2 + 28, block_h / 2 + 18), base * 1.15)    # l'arc qui tourne reste hors du texte
+        radius = min(radius, min(self.width(), self.height()) / 2 - 44)
+        cx, cy0 = self.width() / 2, self.height() / 2
+        cy = cy0 - block_h / 2 + icon_r                                        # centre de l'icône
+        p.setOpacity(o)
+        now = time.monotonic() - self._t0
         accent = QColor(ACCENT)
-        for pos, a in ((0.0, 0.0), (0.55, 0.0), (0.72, 0.30 + 0.25 * beat), (1.0, 0.0)):
+        disc = QRectF(cx - radius, cy0 - radius, 2 * radius, 2 * radius)
+        # 1) halo doux AUTOUR du rond (ombre orangée qui respire), sans toucher au texte
+        glow = 34
+        g = QRadialGradient(cx, cy0, radius + glow)
+        k = radius / (radius + glow)
+        for pos, a in ((0.0, 0.0), (k - 0.02, 0.0), (k, 0.16 + 0.12 * beat), (1.0, 0.0)):
+            c = QColor(accent); c.setAlphaF(a); g.setColorAt(pos, c)
+        p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(disc.adjusted(-glow, -glow, glow, glow))
+        # 2) disque : léger dégradé (plus clair en haut), filet fin
+        fill = QLinearGradient(cx, cy0 - radius, cx, cy0 + radius)
+        fill.setColorAt(0.0, QColor("#383B41")); fill.setColorAt(1.0, QColor("#24262A"))
+        p.setBrush(fill); p.setPen(QPen(QColor(255, 255, 255, 22), 1)); p.drawEllipse(disc.adjusted(0.5, 0.5, -0.5, -0.5))
+        # 3) piste fine + arc orange qui tourne (avec une traîne qui s'efface)
+        ring = disc.adjusted(11, 11, -11, -11)
+        p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor(255, 255, 255, 14), 3)); p.drawEllipse(ring)
+        angle = (now * 360 / 1.6) % 360                                       # un tour en 1,6 s
+        cone = QConicalGradient(cx, cy0, -angle)
+        c0 = QColor(accent); c0.setAlphaF(0.0)
+        cone.setColorAt(0.0, accent); cone.setColorAt(0.30, c0); cone.setColorAt(1.0, c0)
+        pen = QPen(cone, 3); pen.setCapStyle(Qt.RoundCap); p.setPen(pen)
+        p.drawArc(ring, int(-angle * 16), int(0.30 * 360 * 16))               # arc de 108° : tête brillante, traîne derrière elle
+        # 4) lueur douce derrière l'icône
+        size = base * (0.96 + 0.06 * beat)
+        halo = size * 0.85
+        g = QRadialGradient(cx, cy, halo)
+        for pos, a in ((0.0, 0.22 + 0.14 * beat), (0.55, 0.08 + 0.06 * beat), (1.0, 0.0)):
             c = QColor(accent); c.setAlphaF(a); g.setColorAt(pos, c)
         p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QRectF(cx - halo, cy - halo, 2 * halo, 2 * halo))
-        p.restore()
         if not self.pix.isNull():
             p.drawPixmap(QRectF(cx - size / 2, cy - size / 2, size, size), self.pix, QRectF(self.pix.rect()))
         else:                                                                  # icône introuvable : un rond orange
             p.setPen(Qt.NoPen); p.setBrush(accent); p.drawEllipse(QRectF(cx - size / 4, cy - size / 4, size / 2, size / 2))
         if self.text:
             p.setPen(QColor(TEXT_2))
-            r = QRectF(card.left() + 20, card.bottom() - 16 - text_h, card.width() - 40, text_h)
+            ty = cy0 + block_h / 2 - text_h                                    # haut du message
+            depth = max(abs(ty - cy0), abs(ty + text_h - cy0))                 # largeur dispo = corde du rond à cette hauteur
+            chord = 2 * math.sqrt(max(0.0, (radius - 16) ** 2 - depth * depth)) - 36
+            r = QRectF(cx - chord / 2, ty, chord, text_h)
             p.drawText(r, Qt.AlignCenter, fm.elidedText(self.text, Qt.ElideRight, int(r.width())))
 
 
@@ -565,6 +590,12 @@ class AthenaWindow(QMainWindow):
         rt_btn.clicked.connect(self.open_routines)
         pl.addWidget(row(rt_btn, None))
         self.refresh_routines_summary()
+        pl.addWidget(Text("LIEU", 13, TEXT_2, 600))
+        self.place_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.place_summary)
+        pc_btn = Clickable(border="#5A5F67", radius=22); pc_btn.setFixedHeight(44)
+        hlay(pc_btn, (20, 0, 20, 0)).addWidget(Text("Changer de ville", 15, TEXT, 600))
+        pc_btn.clicked.connect(self.open_places)
+        pl.addWidget(row(pc_btn, None))
         pl.addWidget(Text("MODÈLE", 13, TEXT_2, 600))
         self.model_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.model_summary)
         md_btn = Clickable(border="#5A5F67", radius=22); md_btn.setFixedHeight(44)
@@ -572,6 +603,8 @@ class AthenaWindow(QMainWindow):
         md_btn.clicked.connect(self.open_models)
         pl.addWidget(row(md_btn, None))
         pl.addWidget(Text("AFFICHAGE", 13, TEXT_2, 600))
+        self.max_switch = Switch(bool(engine.WINDOW_MAXIMIZED)); self.max_switch.toggled.connect(self.toggle_maximized)
+        pl.addWidget(row(Text("Ouvrir Athena en plein écran", 14, TEXT), None, self.max_switch, spacing=8))
         self.tokens_switch, self.brave_switch = Switch(self.show_tokens), Switch(self.show_brave)
         self.tokens_switch.toggled.connect(self.toggle_tokens); self.brave_switch.toggled.connect(self.toggle_brave)
         for label, sw in (("Compteur de tokens (colonne de gauche)", self.tokens_switch), ("Compteurs Brave et Tavily (en haut)", self.brave_switch)):
@@ -757,6 +790,97 @@ class AthenaWindow(QMainWindow):
         ml.addWidget(center); ml.addStretch(1)
         self.audio_modal.clicked.connect(lambda: None)      # un clic à côté de la fenêtre ne la ferme pas (comme avant)
         self._build_models_modal(root)
+        self._build_places_modal(root)
+
+    # ---------- fenêtre « Ma ville » (⚙ > Changer de ville)
+    def _build_places_modal(self, root):
+        self.pc_query = ""
+        self.pc_modal = ClickOverlay(root)
+        ml = vlay(self.pc_modal); ml.addStretch(1)
+        self.pc_box = Box(bg=PANEL, border=BORDER, radius=16); self.pc_box.setFixedWidth(520)
+        bl = vlay(self.pc_box, (24, 24, 24, 24), 14)
+        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8); hh.addWidget(Text("Ma ville", 20, TEXT, 600)); hh.addStretch(1)
+        close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_places); hh.addWidget(close)
+        bl.addWidget(head)
+        bl.addWidget(Text("Elle sert à la météo, à la routine du matin et aux offres d'emploi quand tu ne dis pas d'autre ville.", 14, TEXT_2, wrap=True))
+        line = QWidget(); ll = hlay(line, (0, 0, 0, 0), 8)
+        self.pc_input = QLineEdit(); self.pc_input.setMaxLength(80); self.pc_input.setStyleSheet(self._input_css())
+        self.pc_input.setPlaceholderText("Nom de la ville, par exemple Bordeaux"); self.pc_input.setFixedHeight(40)
+        self.pc_input.returnPressed.connect(self.search_places)
+        ll.addWidget(self.pc_input, 1)
+        self.pc_search_btn = Clickable(bg=ACCENT, radius=20); self.pc_search_btn.setFixedHeight(40)
+        hlay(self.pc_search_btn, (18, 0, 18, 0)).addWidget(Text("Chercher", 14, ON_ACCENT, 600))
+        self.pc_search_btn.clicked.connect(self.search_places); ll.addWidget(self.pc_search_btn)
+        bl.addWidget(line)
+        self.pc_list_w = QWidget(); self.pc_list = vlay(self.pc_list_w, (0, 0, 0, 0), 8); bl.addWidget(self.pc_list_w)
+        self.pc_note = Text("", 13, ACCENT, wrap=True); self.pc_note.hide(); bl.addWidget(self.pc_note)
+        bl.addWidget(Text("Recherche par le service gratuit Open-Meteo (seul le nom tapé lui est envoyé).", 12, TEXT_2, wrap=True))
+        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.pc_box); cl.addStretch(1)
+        ml.addWidget(center); ml.addStretch(1)
+        self.pc_modal.clicked.connect(self.close_places)
+        self.refresh_place_summary()
+
+    def refresh_place_summary(self):
+        self.place_summary.setText(engine.home_place()["name"] or "Aucune ville choisie")
+
+    def open_places(self):
+        self._clear(self.pc_list); self.places_note("")
+        self.pc_input.setText(""); self.pc_query = ""
+        self.pc_modal.setGeometry(self.root.rect()); self.pc_modal.show(); self.pc_modal.raise_()
+        self.pc_input.setFocus()
+
+    def close_places(self):
+        self.pc_modal.hide()
+
+    def places_note(self, msg):
+        self.pc_note.setText(msg); self.pc_note.setVisible(bool(msg))
+
+    def search_places(self):
+        q = self.pc_input.text().strip()
+        if len(q) < 2:
+            self.places_note("Tape au moins 2 lettres du nom de la ville."); return
+        self.pc_query = q; self.places_note("")
+        self._clear(self.pc_list); self.pc_list.addWidget(Text("Recherche…", 14, TEXT_2))
+
+        def work():
+            try: res = {"query": q, "results": meteo.search_places(q)}
+            except meteo.MeteoError as e: res = {"query": q, "error": str(e)}
+            self.ui_queue.put(("places", res))
+        threading.Thread(target=work, daemon=True).start()
+
+    def render_places(self, data):
+        if not isinstance(data, dict) or data.get("query") != self.pc_query: return      # réponse d'une recherche plus ancienne
+        self._clear(self.pc_list)
+        if data.get("error"):
+            self.places_note(f"Recherche impossible : {data['error']}. Vérifie ta connexion puis réessaie."); return
+        results = [r for r in (data.get("results") or []) if isinstance(r, dict)]
+        if not results:
+            self.places_note(f"Aucune ville trouvée pour « {data['query']} ». Vérifie l'orthographe."); return
+        current = engine.home_place()
+        for r in results[:5]:
+            try: lat, lon, name = float(r["lat"]), float(r["lon"]), str(r["name"])
+            except (KeyError, TypeError, ValueError): continue
+            is_current = name == current["name"] and abs(lat - float(current["lat"] or 0)) < 0.01 and abs(lon - float(current["lon"] or 0)) < 0.01
+            card = Box(bg=SURFACE, border=ACCENT if is_current else BORDER, radius=14)
+            cl = hlay(card, (16, 10, 12, 10), 10)
+            col = QWidget(); vl = vlay(col, (0, 0, 0, 0), 2)
+            vl.addWidget(Text(name, 15, TEXT, 600))
+            if r.get("detail"): vl.addWidget(Text(str(r["detail"]), 13, TEXT_2, wrap=True))
+            cl.addWidget(col, 1)
+            if is_current:
+                tag = Box(bg=ACCENT, radius=9); hlay(tag, (8, 2, 8, 2)).addWidget(Text("Ta ville", 11, ON_ACCENT, 600)); cl.addWidget(tag, 0, Qt.AlignVCenter)
+            else:
+                b = Clickable(bg=ACCENT, radius=17); b.setFixedHeight(34); hlay(b, (16, 0, 16, 0)).addWidget(Text("Choisir", 13, ON_ACCENT, 600))
+                b.clicked.connect(lambda n=name, la=lat, lo=lon: self.choose_place(n, la, lo)); cl.addWidget(b, 0, Qt.AlignVCenter)
+            self.pc_list.addWidget(card)
+
+    def choose_place(self, name, lat, lon):
+        try: saved = engine.set_home_place(name, lat, lon)
+        except ValueError:
+            self.places_note("Ce lieu n'est pas valable : choisis-en un autre."); return
+        self.refresh_place_summary(); self.close_places()
+        self.flash_hint(f"Ta ville est maintenant {name}." if saved else
+                        f"Ta ville est {name} jusqu'à la fermeture d'Athena : config.toml n'a pas pu être modifié.")
 
     # ---------- fenêtre « Modèle de langage » (⚙ > Changer de modèle)
     def _build_models_modal(self, root):
@@ -1830,7 +1954,7 @@ class AthenaWindow(QMainWindow):
             y = max(0, bar_bottom - self.help_btn.height())
         self.help_btn.move(r.width() - self.help_btn.width() - 16, y)
         self.help_btn.raise_()
-        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "md_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
+        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "md_modal", "pc_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
             ov = getattr(self, name, None)
             if ov is not None and ov.isVisible(): ov.raise_()                  # un calque ouvert reste au-dessus du bouton
 
@@ -1841,7 +1965,7 @@ class AthenaWindow(QMainWindow):
     def eventFilter(self, obj, ev):
         if obj is self.root and ev.type() == QEvent.Resize:
             r = self.root.rect()
-            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.md_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
+            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.md_modal, self.pc_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
             if getattr(self, "load_overlay", None) is not None:
                 self.load_overlay.setGeometry(self.root.geometry()); self.load_overlay.raise_()
             self.size_routines_box()
@@ -1881,6 +2005,8 @@ class AthenaWindow(QMainWindow):
             self.tok_dot.set_color(ACCENT if running else TEXT_2)
             self.tok_count.setText(f"{data.get('tokens', 0)} tokens")
             self.tok_detail.setText(f"{data.get('elapsed', 0):.1f} s" if running else f"{data.get('tps', 0):.1f} tokens/s  ·  {data.get('elapsed', 0):.1f} s")
+        elif msg_type == "places":
+            if self.pc_modal.isVisible(): self.render_places(data)
         elif msg_type == "models":
             if isinstance(data, dict): self.md_info = data
             if self.md_modal.isVisible(): self.render_models()
@@ -2110,6 +2236,14 @@ class AthenaWindow(QMainWindow):
     def close_settings(self):
         self.scrim.hide(); self.panel.hide()
 
+    def toggle_maximized(self, on):
+        """⚙ > « Ouvrir Athena en plein écran » : appliqué tout de suite et gardé dans config.toml."""
+        saved = engine.set_window_maximized(on)
+        if on: self.showMaximized()
+        elif self.isMaximized():
+            self.showNormal(); self.place_on_screen(self.screen())
+        if not saved: self.flash_hint("Choix appliqué, mais config.toml n'a pas pu être modifié : il ne vaudra que jusqu'à la fermeture.")
+
     def toggle_tokens(self, on):
         self.show_tokens = bool(on)
         self.tokens_area.setVisible(self.show_tokens)
@@ -2191,6 +2325,19 @@ class AthenaWindow(QMainWindow):
         if len(files) > 1: self.flash_hint("Plusieurs fichiers déposés : seul le premier est joint (un document à la fois).")
 
 
+def install_french(app):
+    """Menus et boutons standard de Qt en français (clic droit dans une zone de texte : Annuler, Couper, Coller…).
+    Traductions livrées avec PySide6 ; absentes = menus en anglais, sans erreur."""
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    app._translators = []                                     # gardés : un traducteur détruit cesse de traduire
+    folder = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
+    for name in ("qtbase_fr", "qt_fr"):
+        tr = QTranslator(app)
+        if tr.load(name, folder):
+            app.installTranslator(tr); app._translators.append(tr)
+    return bool(app._translators)
+
+
 def main():
     import faulthandler
     if not faulthandler.is_enabled() and sys.__stderr__ is not None:    # lancé avec la console (Athena-console.bat) : plantage d'une bibliothèque en C affiché
@@ -2199,6 +2346,7 @@ def main():
     import logs
     logs.install()                       # l'heure en début de chaque ligne de la console
     app = QApplication.instance() or QApplication(sys.argv)
+    install_french(app)
     app.setFont(make_font(14))
     app.setStyleSheet(f"QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px 8px; font-size: 13px; }}")
     load_icon_font(ASSETS_DIR)
@@ -2206,6 +2354,7 @@ def main():
     win.place_on_screen(app.primaryScreen())                   # fenêtre en % de l'écran, centrée
     win.show()
     win.place_on_screen(app.primaryScreen())                   # de nouveau : les bordures de la fenêtre sont maintenant connues
+    if engine.WINDOW_MAXIMIZED: win.showMaximized()            # agrandie ; le bouton □ de Windows rend la taille en % de l'écran
     win.follow_screen()
     win.begin()
     return app.exec()

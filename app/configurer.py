@@ -126,7 +126,7 @@ def toml_texte(valeur):
 
 
 def modifier_toml(texte, section, valeurs):
-    """Change des valeurs (textes ou listes écrites sur une ligne) d'une section en gardant le reste du fichier, commentaires compris. Un réglage
+    """Change des valeurs (textes, nombres, vrai/faux ou listes écrites sur une ligne) d'une section en gardant le reste du fichier, commentaires compris. Un réglage
     absent est ajouté en tête de section. Le résultat est relu : si autre chose que ces réglages a changé, ValueError (rien n'est écrit)."""
     avant = tomllib.loads(texte)
     lignes = texte.split("\n")
@@ -137,7 +137,7 @@ def modifier_toml(texte, section, valeurs):
         debut = len(lignes) - 2
     fin = next((i for i in range(debut + 1, len(lignes)) if re.match(r"\s*\[[^\]=]+\]\]?\s*(#.*)?$", lignes[i])), len(lignes))
     for cle, valeur in valeurs.items():
-        motif = re.compile(rf"""^(\s*{re.escape(cle)}\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]]*\])(\s*(?:#.*)?)$""")
+        motif = re.compile(rf"""^(\s*{re.escape(cle)}\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]]*\]|[-+]?\d[\d_]*(?:\.\d+)?(?:[eE][-+]?\d+)?|true|false)(\s*(?:#.*)?)$""")
         for i in range(debut + 1, fin):
             m = motif.match(lignes[i])
             if m:

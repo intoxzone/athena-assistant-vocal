@@ -20,6 +20,10 @@ class MeteoError(Exception):
     """Météo impossible : le message (en français) est montré tel quel."""
 
 
+class PlaceNotFound(MeteoError):
+    """Le lieu demandé n'existe pas (pour une question de suite, le message n'était sans doute pas une demande de météo)."""
+
+
 WMO_FR = {0: "ciel dégagé", 1: "ciel plutôt dégagé", 2: "ciel partiellement nuageux", 3: "ciel couvert", 45: "brouillard", 48: "brouillard givrant",
           51: "bruine légère", 53: "bruine", 55: "bruine dense", 56: "bruine verglaçante", 57: "bruine verglaçante dense",
           61: "pluie faible", 63: "pluie", 65: "forte pluie", 66: "pluie verglaçante", 67: "forte pluie verglaçante",
@@ -56,6 +60,8 @@ _BAD_FIRST = {"mon", "ma", "mes", "ton", "ta", "tes", "ce", "cet", "cette", "ces
               "semaine", "journee", "soiree", "nuit", "matinee", "moment", "heure", "fin", "jour", "jours", "demain", "aujourd", "lundi", "mardi", "mercredi",
               "jeudi", "vendredi", "samedi", "dimanche", "week", "weekend", "temps", "meteo", "previsions", "pleuvoir", "neiger", "parapluie"}
 _ARTICLES = {"le", "la", "les", "l"}
+_NOT_PLACE = {"reste", "suite", "fin", "debut", "milieu", "semaine", "journee", "soiree", "nuit", "matinee", "maison", "travail", "boulot",
+              "bureau", "coin", "meme", "prochaine", "prochain", "prochains", "prochaines", "jour", "jours", "moment", "temps", "meteo"}
 
 
 def _place_candidates(text):
@@ -74,6 +80,7 @@ def _place_candidates(text):
         if not toks: continue
         first = _norm(toks[0])
         if first in _BAD_FIRST: continue
+        if first in _ARTICLES and len(toks) > 1 and _norm(toks[1]) in _NOT_PLACE: continue
         if first in _ARTICLES and len(toks) == 1: continue
         if prep in ("de", "du", "des", "d'") and first.isdigit(): continue
         name = " ".join(toks).strip(" -'’")
@@ -92,12 +99,28 @@ def parse_weather_request(text):
     t = _norm(text)
     if not t or len(t.split()) > 25 or not _TRIGGER.search(t) or _NOT_WEATHER.search(t): return None
     if re.search(r"\b(?:degres)\b", t) and not re.search(r"\b(?:meteo|temps|temperature|fait il|il fait)\b", t): return None      # « 100 degrés en celsius » = conversion
-    when, weekday, part = "now", None, None
-    if re.search(r"\bapres demain\b", t): when = "after"
+    return _parse(text)
+
+
+_NUM_WORDS = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8}
+
+
+def _parse(text):
+    """Lieu, jour, moment et sujet d'un message (sans vérifier que c'est une demande de météo)."""
+    t = _norm(text)
+    when, weekday, part, ndays, offset = "now", None, None, None, None
+    m = re.search(r"\b(\d+|deux|trois|quatre|cinq|six|sept|huit) prochain(?:e)?s? jours\b", t)
+    if m: ndays = max(1, min(7, int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS[m.group(1)]))
+    m = re.search(r"\bdans (\d+|un|deux|trois|quatre|cinq|six|sept) jours?\b", t)
+    if m: offset = int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS[m.group(1)]
+    if ndays: when = "week"
+    elif offset is not None and 0 < offset <= 7: when = "plus"
+    elif re.search(r"\bapres demain\b", t): when = "after"
     elif re.search(r"\bdemain\b", t): when = "tomorrow"
     elif re.search(r"\b(?:aujourd hui|ce soir|ce matin|ce midi|cet apres midi|cette nuit|dans la journee|cette soiree)\b", t): when = "today"
-    elif re.search(r"\b(?:week end|weekend)\b", t): when = "weekend"
-    elif re.search(r"\b(?:cette semaine|la semaine|prochains jours|7 jours|sept jours|toute la semaine|previsions)\b", t): when = "week"
+    elif re.search(r"\b(?:week end|weekend|fin de (?:la )?semaine)\b", t): when = "weekend"
+    elif re.search(r"\b(?:cette semaine|la semaine|prochains jours|7 jours|sept jours|toute la semaine|previsions|debut de (?:la )?semaine|"
+                   r"reste de la semaine|la suite|les jours suivants|jours qui viennent)\b", t): when = "week"
     elif _WEEKDAY.search(t): when, weekday = "weekday", JOURS.index(_WEEKDAY.search(t).group(1))
     elif re.search(r"\b(?:maintenant|en ce moment|actuellement)\b", t): when = "now"
     if re.search(r"\b(?:matin|matinee)\b", t): part = "matin"
@@ -106,7 +129,50 @@ def parse_weather_request(text):
     elif re.search(r"\bnuit\b", t): part = "nuit"
     if part and when == "now": when = "today"
     focus = "snow" if re.search(r"\bneig", t) else "rain" if re.search(r"\b(?:pleu|parapluie|averse|pluie)", t) else None
-    return {"places": _place_candidates(text), "when": when, "weekday": weekday, "part": part, "focus": focus}
+    req = {"places": _place_candidates(text), "when": when, "weekday": weekday, "part": part, "focus": focus}
+    if ndays: req["ndays"] = ndays
+    if when == "plus": req["offset"] = offset
+    return req
+
+
+_FOLLOW_TIME = re.compile(r"\b(?:aujourd hui|apres demain|demain|ce soir|ce matin|cet apres midi|cette nuit|maintenant|en ce moment|"
+                          r"week end|weekend|semaine|la suite|reste|jours suivants|jours qui viennent|prochains? jours|dans \w+ jours?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|"
+                          r"matin|apres midi|soir|soiree|nuit)\b")
+_FOLLOW_PLACE = re.compile(r"^(?:et |mais |non |plutot |sinon )*(?:(?:je suis|j habite|je vis|j y suis|je serai|on est|nous sommes)\s+)?"
+                           r"(?:a|au|aux|en|pour|sur|vers|chez|du cote de|pres de)\s+\S")
+
+
+_FOLLOW_FILLER = {"et", "pour", "puis", "alors", "sinon", "plutot", "les", "le", "la", "l", "de", "du", "des", "d", "ce", "cet", "cette", "a", "au",
+                  "aux", "en", "je", "suis", "j", "habite", "vis", "on", "est", "nous", "sommes", "prochain", "prochaine", "prochains", "toute",
+                  "pareil", "meme", "chose", "reste", "suite", "fin", "debut", "suivants", "qui", "viennent", "aussi", "pendant", "ici", "la bas", "dans", "jours", "jour", "matin", "soir", "nuit", "ok", "merci"}
+
+
+def parse_weather_followup(text, last):
+    """Suite d'une demande de météo (le message d'avant en était une, `last` = sa demande) : « et demain ? », « et les 3 prochains jours ? »,
+    « je suis à Lyon », « et à Bordeaux ? ». Le lieu et le jour non redits sont repris de `last`. None si ce n'est pas une suite.
+    Un message ordinaire passe : il faut un jour ou un moment, ou un lieu introduit dès le début (« à Lyon », « je suis à Lyon »)."""
+    if not last: return None
+    t = _norm(text)
+    if not t or len(t.split()) > 10 or _NOT_WEATHER.search(t): return None
+    new = _parse(text)
+    starts_et = bool(re.match(r"(?:et|et puis|et pour|sinon|plutot|alors)\b", t))
+    has_time = bool(_FOLLOW_TIME.search(t))
+    rest = _FOLLOW_TIME.sub(" ", t)                                       # ce qui reste sans le jour, le lieu et les petits mots
+    for name in new["places"][-1:]: rest = rest.replace(_norm(name), " ")
+    bare = not [w for w in rest.split() if w not in _FOLLOW_FILLER and not w.isdigit() and w not in _NUM_WORDS]
+    has_place = bool(new["places"]) and (bool(_FOLLOW_PLACE.search(t)) or starts_et or (has_time and bare))
+    if not has_time and not has_place: return None
+    if has_time and not has_place and new["places"]: return None        # « demain je vais chez le médecin » : pas une question de météo
+    if has_time and not starts_et and not bare: return None              # « demain ? » oui ; « c'est quoi le programme de la semaine ? » non
+    req = dict(new)
+    if not has_place: req["places"] = list(last.get("places") or [])
+    if not has_time:
+        for k in ("when", "weekday", "part", "ndays", "offset"):
+            req.pop(k, None)
+            if k in last: req[k] = last[k]
+    if not new["focus"] and not has_time: req["focus"] = last.get("focus")
+    req["followup"] = True
+    return req
 
 
 # ------------------------------------------------------------------ service Open-Meteo
@@ -123,6 +189,35 @@ def geocode(name):
         got = _norm(res.get("name", ""))
         if got and (wanted in got or got in wanted): return res
     return None
+
+
+def search_places(name, count=5):
+    """Villes possibles pour un nom tapé (choix du lieu dans les réglages) : [{"name", "label", "detail", "lat", "lon"}], au plus `count`.
+    Lève MeteoError si le service est injoignable."""
+    name = (name or "").strip()
+    if len(name) < 2: return []
+    try:
+        r = requests.get(GEOCODE_URL, params={"name": name[:80], "count": 10, "language": "fr", "format": "json"}, timeout=TIMEOUT)
+        r.raise_for_status()
+        results = r.json().get("results") or []
+    except (requests.exceptions.RequestException, ValueError):
+        raise MeteoError("le service météo (Open-Meteo) est injoignable")
+    out, seen = [], set()
+    for res in results:
+        try: lat, lon = float(res["latitude"]), float(res["longitude"])
+        except (KeyError, TypeError, ValueError): continue
+        nm = str(res.get("name") or "").strip()
+        if not nm or not (-90 <= lat <= 90 and -180 <= lon <= 180): continue
+        parts = []
+        for k in ("admin2", "admin1", "country"):
+            v = str(res.get(k) or "").replace("Région ", "").strip()
+            if v and v != nm and v not in parts: parts.append(v)
+        key = (nm, tuple(parts))
+        if key in seen: continue
+        seen.add(key)
+        out.append({"name": nm, "label": place_label(res), "detail": ", ".join(parts), "lat": round(lat, 4), "lon": round(lon, 4)})
+        if len(out) >= count: break
+    return out
 
 
 def at(where):
@@ -264,8 +359,9 @@ def _build_answer(req, fc, where):
     def date_plus(n): return (t0 + datetime.timedelta(days=n)).isoformat()
 
     if when == "week":
-        sel = [d for d in fc["days"] if d["date"] >= today][:7]
-        title = f"Prévisions {at(where)} pour les prochains jours :"
+        n = req.get("ndays") or 7
+        sel = [d for d in fc["days"] if d["date"] >= today][:n]
+        title = f"Prévisions {at(where)} pour les {n} prochains jours :" if req.get("ndays") else f"Prévisions {at(where)} pour les prochains jours :"
     elif when == "weekend":
         sel = [d for d in fc["days"] if datetime.date.fromisoformat(d["date"]).weekday() >= 5 and d["date"] >= today][:2]
         title = f"Week-end {at(where)} :"
@@ -273,7 +369,7 @@ def _build_answer(req, fc, where):
         if when == "weekday":
             target = next((d["date"] for d in fc["days"] if datetime.date.fromisoformat(d["date"]).weekday() == req["weekday"] and d["date"] >= today), None)
         else:
-            target = date_plus({"after": 2, "tomorrow": 1}.get(when, 0))
+            target = date_plus(req.get("offset") or 0) if when == "plus" else date_plus({"after": 2, "tomorrow": 1}.get(when, 0))
         sel = [days[target]] if target in days else []
         title = ""
     if not sel: raise MeteoError("je n'ai pas de prévision pour cette date (le service couvre les 7 prochains jours)")
@@ -303,7 +399,7 @@ def _build_answer(req, fc, where):
             lines.insert(0, head)
             spoken = head
         lead = lines[0] if focus in ("rain", "snow") and when in ("week", "weekend") else ""
-        span = "7 prochains jours" if when == "week" else ("Week-end" if when == "weekend" else "")
+        span = f"{len(sel)} prochains jours" if when == "week" else ("Week-end" if when == "weekend" else "")
         data = weather_data(where, [day_data(d, day_name(d)) for d in sel], lead=lead, span=span)
         return {"text": "\n".join(lines), "spoken": spoken, "data": data}
 
@@ -370,7 +466,7 @@ def weather_answer(req, default_place=None, default_lat=None, default_lon=None):
         res = geocode(name)
         if res: break
     if req.get("places") and not res:
-        raise MeteoError(f"je ne trouve pas le lieu « {req['places'][-1]} »")
+        raise PlaceNotFound(f"je ne trouve pas le lieu « {req['places'][-1]} »")
     if res:
         where, lat, lon, tz = place_label(res), res["latitude"], res["longitude"], res.get("timezone") or "auto"
     elif default_lat is not None and default_lon is not None:
