@@ -11,7 +11,7 @@ Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Modèle](https://img.shields.io/badge/mod%C3%A8le-Qwen%203.5%20via%20Ollama-F55A0D)
 ![Local](https://img.shields.io/badge/IA-100%20%25%20locale-2ea44f)
-![Version](https://img.shields.io/badge/version-0.12.0%20b%C3%AAta-F55A0D)
+![Version](https://img.shields.io/badge/version-0.12.1%20b%C3%AAta-F55A0D)
 ![Licence](https://img.shields.io/badge/licence-MIT-lightgrey)
 
 [Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
@@ -51,7 +51,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 <tr>
 <td width="50%" valign="top">
 
-**⚙ Réglages** — micro et sortie audio, accès aux routines, **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), affichage des compteurs. Le reste se règle dans `config.toml`.
+**⚙ Réglages** — micro et sortie audio, accès aux routines, **ta ville** (recherche par nom, homonymes distingués), **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), ouverture en plein écran, affichage des compteurs. Le reste se règle dans `config.toml`.
 
 ![Le panneau des réglages](docs/captures/Athena2.png)
 
@@ -88,7 +88,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 - 🔁 **Routines** — « routine du matin » enchaîne météo, agenda, mails, offres d'emploi et actualités. Crée les tiennes dans **Mes routines** : phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long.
 - ⏰ **Minuteurs, rappels et réveils** — « minuteur de 10 minutes », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 ». Le menu « Rappels » permet de les modifier ou de les supprimer.
-- 🌦 **Météo** — « va-t-il pleuvoir ce week-end ? » ([Open-Meteo](https://open-meteo.com)). Réponse écrite par le code : pas d'invention.
+- 🌦 **Météo** — « va-t-il pleuvoir ce week-end ? », puis « et demain ? », « et les 3 prochains jours ? », « et à Bordeaux ? » ([Open-Meteo](https://open-meteo.com)). Carte avec une icône selon le temps. Réponse écrite par le code : pas d'invention.
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
 - ✉️ **Mails (lecture seule)** — « résume mes mails » (le résumé n'est jamais lu à voix haute, seul le nombre de non lus l'est), puis un bouton ouvre ta messagerie (Thunderbird, Outlook, eM Client, Mailbird ou ton navigateur).
 - 📅 **Agenda Google (lecture seule)** — « j'ai quoi de prévu demain ? »
@@ -271,7 +271,7 @@ Ouvre `config.toml` : le fichier est commenté ligne par ligne. Tout réglage ab
 
 À régler en priorité :
 - ta recherche web : le plus simple est `Configurer.bat`. À la main : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
-- ta ville et tes coordonnées : `[emploi]` et `[routine]` (Paris par défaut) ;
+- ta ville et tes coordonnées : plus simple dans **⚙ Réglages > Changer de ville** ; à la main : `[emploi]` et `[routine]` (Paris par défaut) ;
 - ton prénom pour la salutation vocale : `[ecoute] prenom` (facultatif) ;
 - le nom de ton micro dans les profils `[profils.N]`, pour ajuster le volume (facultatif).
 
@@ -344,7 +344,7 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - Le modèle, la voix et la transcription tournent sur ton PC.
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
-- **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seules les coordonnées de la météo sont envoyées), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
+- **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seuls les coordonnées de la météo et le nom de ville que tu cherches sont envoyés), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
 - **Le journal `athena.log`** (à côté de `Installer.bat`) reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
 - Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
@@ -398,7 +398,7 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 | `tests/` | tests automatiques, pour les développeurs : `app\Tester.bat` les lance (installe `pytest` au besoin, données inventées, ni réseau ni fichiers personnels) |
 | `configurer.py` | questions de configuration : recherche web, micro, sortie audio et messagerie |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
-| `assets/` | icônes de la fenêtre, police d'icônes et page « Aide débutant » (`aide.html`) |
+| `assets/` | icônes de la fenêtre, police d'icônes et page « Aides » (`aide.html`) |
 
 </details>
 
