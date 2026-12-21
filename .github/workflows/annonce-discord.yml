@@ -133,7 +133,7 @@ jobs:
                   echecs += 1
               else:
                   statut = (f"{debut}🎉 Nouvelle {genre} d'Athena : {nom}\n\n"
-                            "Assistant vocal local pour Windows, en français : Ollama, Whisper et Kokoro, "
+                            "Assistant local pour Windows, vocal et écrit, en français : Ollama, Whisper et Kokoro, "
                             "sans cloud obligatoire.\n\n"
                             f"📝 Notes de version : {lien}\n"
                             f"📦 ZIP : {zip_url}\n\n"

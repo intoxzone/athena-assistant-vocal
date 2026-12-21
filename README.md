@@ -2,7 +2,7 @@
 
 <img src="docs/logo.png" alt="Logo d'Athena" width="128">
 
-# Athena — assistant local - vocal et écris
+# Athena — assistant local, vocal et écrit
 
 **Ton assistant vocal en français, qui tourne sur ton PC.**
 Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond à l'écran et à voix haute.
