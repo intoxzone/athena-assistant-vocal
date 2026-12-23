@@ -239,27 +239,56 @@ def mail_data(boxes, errors=(), listing=True):
     return {"boxes": out, "errors": [f"⚠ Boîte illisible — {e}" for e in errors], "listing": bool(listing)}
 
 
-def fetch_unread_mails(acc):
-    """Mails NON LUS récents d'une boîte, du plus récent au plus ancien. Connexion en lecture seule (EXAMINE + BODY.PEEK) :
-    rien n'est marqué « lu », rien n'est modifié. Lève MailError avec un message en français."""
-    password = config.get_secret(acc["mot_de_passe_env"])
-    if not password:
-        raise MailError(f"mot de passe absent : définis la variable d'environnement {acc['mot_de_passe_env']}")
+def _connect(acc, password):
+    """Connexion IMAP ouverte et identifiée (lève MailError ; jamais le mot de passe dans le message)."""
     host, port = acc["serveur"], acc["port"]
     ctx = ssl.create_default_context()
     if host in ("127.0.0.1", "localhost", "::1"):            # Proton Bridge : certificat auto-signé, uniquement sur ce PC
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     M = None
     try:
-        try:
-            if acc["securite"] == "ssl":
-                M = imaplib.IMAP4_SSL(host, port, ssl_context=ctx, timeout=config.MAIL_TIMEOUT)
-            else:
-                M = imaplib.IMAP4(host, port, timeout=config.MAIL_TIMEOUT)
-                M.starttls(ssl_context=ctx)
-            M.login(acc["utilisateur"], password)
-        except imaplib.IMAP4.error:
-            raise MailError("connexion refusée : vérifie l'identifiant et le mot de passe (Gmail : il faut un mot de passe d'application)")
+        if acc["securite"] == "ssl":
+            M = imaplib.IMAP4_SSL(host, port, ssl_context=ctx, timeout=config.MAIL_TIMEOUT)
+        else:
+            M = imaplib.IMAP4(host, port, timeout=config.MAIL_TIMEOUT)
+            M.starttls(ssl_context=ctx)
+        M.login(acc["utilisateur"], password)
+        return M
+    except imaplib.IMAP4.error:
+        if M is not None:
+            try: M.logout()
+            except Exception: pass
+        raise MailError("connexion refusée : vérifie l'identifiant et le mot de passe (Gmail : il faut un mot de passe d'application)")
+
+
+def test_account(acc, password):
+    """Essai d'une boîte (réglages) : connexion, ouverture de la boîte de réception en LECTURE SEULE, puis déconnexion.
+    Retourne le nombre de mails de la boîte de réception ; lève MailError. Rien n'est lu ni modifié."""
+    if not password: raise MailError("mot de passe vide")
+    M = None
+    try:
+        M = _connect(acc, password)
+        typ, data = M.select("INBOX", readonly=True)
+        if typ != "OK": raise MailError("connexion acceptée, mais la boîte de réception ne s'ouvre pas")
+        try: return int(data[0])
+        except (TypeError, ValueError, IndexError): return 0
+    except (OSError, imaplib.IMAP4.error, ssl.SSLError):
+        raise MailError("serveur injoignable ou réponse invalide : vérifie le serveur, le port et la sécurité")
+    finally:
+        if M is not None:
+            try: M.logout()
+            except Exception: pass
+
+
+def fetch_unread_mails(acc):
+    """Mails NON LUS récents d'une boîte, du plus récent au plus ancien. Connexion en lecture seule (EXAMINE + BODY.PEEK) :
+    rien n'est marqué « lu », rien n'est modifié. Lève MailError avec un message en français."""
+    password = config.get_secret(acc["mot_de_passe_env"])
+    if not password:
+        raise MailError("mot de passe absent : saisis-le dans les réglages (⚙ > Clés et services > Boîtes mail)")
+    M = None
+    try:
+        M = _connect(acc, password)
         M.select("INBOX", readonly=True)
         d = datetime.date.today() - datetime.timedelta(days=-(-config.MAIL_HOURS // 24))
         typ, data = M.search(None, "UNSEEN", "SINCE", f"{d.day:02d}-{_IMAP_MONTHS[d.month - 1]}-{d.year}")

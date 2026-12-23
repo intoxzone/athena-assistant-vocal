@@ -34,7 +34,8 @@ def search(key, query, max_results=8, time_range=None, http=None, timeout=15, do
     if http is None:
         import requests as http
     body = {"query": " ".join(str(query).split())[:400], "search_depth": "basic", "topic": "general", "max_results": max(1, min(int(max_results), 20)),
-            "language": "fr"}                                    # « fr » favorise le français sans exclure le reste
+            "language": "fr",                                    # « fr » favorise le français sans exclure le reste
+            "safe_search": True}                                 # écarte les contenus pour adultes (option officielle, pas en « fast »)
     if time_range in ("day", "week", "month", "year"): body["time_range"] = time_range
     if domains: body["include_domains"] = [str(d) for d in domains][:20]   # seulement ces sites (option officielle de Tavily)
     try:

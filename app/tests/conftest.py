@@ -43,12 +43,15 @@ def isole(tmp_path, monkeypatch):
     """Chaque test a ses propres fichiers vides et ne voit aucun secret."""
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()):
-        import engine, routines, reminders, history, usage, veille, agenda, config, recherche, emploi
+        import engine, routines, reminders, history, usage, veille, agenda, config, recherche, emploi, db, cles
     for nom in [k for k in os.environ if k.startswith("ATHENA_") and k != "ATHENA_CONFIG"]:
         monkeypatch.delenv(nom)
     lire = lambda name, default=None: os.environ.get(name) or default      # jamais le registre Windows (tes vraies clés)
     monkeypatch.setattr(config, "get_secret", lire)                       # utilisé par recherche.py
     monkeypatch.setattr(engine, "get_secret", lire)
+    monkeypatch.setattr(cles, "windows_value", lambda name: os.environ.get(name) or None)   # coffre des clés : jamais le registre
+    monkeypatch.setattr(cles, "remove_windows", lambda name: bool(os.environ.pop(name, None)))   # ni l'effacement d'une vraie variable
+    cles.clear_cache()
     monkeypatch.setattr(engine, "ensure_ollama", lambda *a, **k: False)
     monkeypatch.setattr(engine, "PREFS_PATH", str(tmp_path / "prefs.json"))
     monkeypatch.setattr(recherche, "_usage", None)                        # compteur Brave : recréé dans le dossier temporaire
@@ -65,7 +68,10 @@ def isole(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "USAGE_PATH", str(tmp_path / "usage.json"))
     monkeypatch.setattr(veille, "SEEN_PATH", str(tmp_path / "veille_vue.json"))
     monkeypatch.setattr(agenda, "TOKEN_PATH", str(tmp_path / "agenda_token.json"))
+    db.close()
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "athena.db"))      # base de données : jamais la tienne
     yield
+    db.close()                                                            # libère le fichier (Windows) avant d'effacer le dossier
 
 
 @pytest.fixture(scope="session")

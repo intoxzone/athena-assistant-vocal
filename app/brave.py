@@ -63,7 +63,8 @@ def _params(query, count, time_range, page, country, lang):
     q = " ".join(str(query).split())
     q = " ".join(q.split(" ")[:50])[:400]                  # limites de Brave (400 caractères, 50 mots)
     p = {"q": q, "count": max(1, min(int(count), 20)), "offset": max(0, min(int(page) - 1, 9)),   # offset = numéro de page, de 0 à 9
-         "text_decorations": "false"}                      # sans balises <strong> dans les extraits (le texte est nettoyé quand même plus loin)
+         "text_decorations": "false",                      # sans balises <strong> dans les extraits (le texte est nettoyé quand même plus loin)
+         "safesearch": "strict"}                           # aucun contenu pour adultes (« moderate », par défaut, garde les sites pour adultes)
     country, lang = str(country or "").upper(), str(lang or "").lower()
     if country: p["country"] = country
     if lang:

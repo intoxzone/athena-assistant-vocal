@@ -1,4 +1,5 @@
-"""Historique des discussions d'Athena (sauvegardé dans history.json, ignoré par Git).
+"""Historique des discussions d'Athena (enregistré dans la base athena.db, ignorée par Git ; l'ancien history.json est importé
+une fois puis renommé en .json.migre).
 
 - Une discussion = un titre (le début de la 1re question) + une liste d'échanges (question, réponse, sources).
 - Les discussions NON épinglées sont supprimées quand elles n'ont pas eu d'activité depuis RETENTION_DAYS jours
@@ -8,12 +9,18 @@
 - Un échange « privé » (mails, agenda) n'est conservé en entier que si garder_prive est vrai (réglage [historique] garder_prive de
   config.toml). Sinon il est enregistré SANS sa réponse ni ses capsules : seul un message neutre est gardé.
   Un échange privé n'est jamais redonné au modèle quand on continue la discussion.
-- Le fichier est du texte clair sur ton PC : ne le partage pas. Il est écrit de façon atomique (fichier temporaire puis remplacement).
+- Les échanges ordinaires sont en clair dans la base : ne la partage pas. Les échanges PRIVÉS gardés en entier (et le titre d'une
+  discussion qui commence par l'un d'eux) sont chiffrés par le coffre de Windows (coffre.py) : illisibles hors de ton compte
+  Windows sur ce PC. Un échange qu'on ne peut plus déchiffrer s'affiche comme « échange privé non disponible ».
+- Chaque enregistrement réécrit tout l'historique en une seule transaction (tout ou rien).
 """
 import json
 import os
 import time
 import uuid
+
+import coffre
+import db
 
 HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json")
 RETENTION_DAYS = 3
@@ -21,6 +28,9 @@ MAX_TURNS = 100              # échanges gardés par discussion
 MAX_CONVERSATIONS = 80       # discussions gardées au total (les plus anciennes non épinglées partent en premier)
 MAX_TEXT = 20000             # caractères gardés par question ou réponse
 PRIVATE_NOTE = "(Le résumé des mails n'est pas conservé dans l'historique.)"
+LOCKED_QUESTION = "(échange privé)"
+LOCKED_NOTE = "(Échange privé non disponible : il a été chiffré par une autre session Windows ou sur un autre PC.)"
+LOCKED_TITLE = "Discussion privée"
 _SOURCE_KEYS = ("title", "url", "kind", "subtitle", "snippet", "via")        # via : moteur(s) de recherche d'où vient la source
 MAX_EXTRA = 150000           # taille maximale (en caractères JSON) des données d'affichage gardées par échange
 _ACTIONS = ("mail", "thunderbird", "agenda_connect")      # boutons d'action connus (liste blanche ; « thunderbird » = ancien nom de « mail »)
@@ -30,7 +40,18 @@ _NOTES = ("memoire", "doc", "pdf")                     # mentions sous une répo
 
 def is_private(turn):
     """Échange « privé » (mails, agenda) : jamais redonné au modèle. Reconnaît aussi l'ancien format (note neutre à la place de la réponse)."""
-    return bool(turn.get("private")) or turn.get("a") == PRIVATE_NOTE
+    return bool(turn.get("private")) or turn.get("a") in (PRIVATE_NOTE, LOCKED_NOTE)
+
+
+def _secret(turn):
+    """Échange à chiffrer : privé gardé en entier, ou portant des capsules de mails / d'agenda."""
+    extra = turn.get("extra")
+    return bool(turn.get("private")) or (isinstance(extra, dict) and ("agenda" in extra or "mails" in extra))
+
+
+def _strip_secret(turn):
+    """Ce qui reste d'un échange privé quand le coffre de Windows refuse de le chiffrer : la note neutre (rien en clair)."""
+    return {"q": turn["q"], "a": PRIVATE_NOTE, "sources": []}
 
 
 def _clean_extra(extra, keep_private=True):
@@ -77,7 +98,12 @@ def _clean_conversation(c):
     try: created, updated = float(c.get("created", 0)), float(c.get("updated", 0))
     except (TypeError, ValueError): return None
     return {"id": c["id"], "title": str(c.get("title") or turns[0]["q"])[:80], "created": created, "updated": updated,
-            "pinned": bool(c.get("pinned")), "turns": turns[-MAX_TURNS:]}
+            "pinned": bool(c.get("pinned")), "turns": turns[-MAX_TURNS:], "tokens": _clean_tokens(c.get("tokens"))}
+
+
+def _clean_tokens(n):
+    """Nombre de tokens générés dans une discussion (0 si absent ou abîmé)."""
+    return n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 10 ** 12 else 0
 
 
 class HistoryStore:
@@ -90,27 +116,97 @@ class HistoryStore:
 
     # ------------------------------------------------------------------ lecture / écriture
     def load(self):
+        """Discussions de athena.db. L'ancien history.json (self.path) est importé une fois, puis renommé en .json.migre
+        (abîmé : mis de côté en .bad). Base illisible : historique vide pour cette fois, rien n'est effacé."""
         self.conversations = []
+        def convert(data):
+            raw = data.get("conversations", []) if isinstance(data, dict) else None
+            if not isinstance(raw, list): raise TypeError("forme inattendue")
+            return [c for c in (_clean_conversation(x) for x in raw) if c]
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            raw = data.get("conversations", []) if isinstance(data, dict) else []
-            self.conversations = [c for c in (_clean_conversation(x) for x in raw) if c]
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):                      # fichier abîmé : on le met de côté au lieu de le perdre ou de planter
-            try: os.replace(self.path, self.path + ".bad")
-            except OSError: pass
+            db.migrate_json("history", self.path, convert, self._write)
+            with db._lock:
+                c = db.connection()
+                convs = c.execute("SELECT id, title, title_enc, created, updated, pinned, tokens FROM conversations").fetchall()
+                rows = c.execute("SELECT conv, enc, data FROM turns ORDER BY conv, pos").fetchall()
+        except db.Error as e:
+            print(f"[Historique] lecture impossible : {e}")
+            self._readonly = True                 # rien ne sera écrit tant que la lecture n'a pas réussi (on n'efface rien)
+            return
+        self._readonly = False
+        by_conv = {}
+        locked = 0
+        for conv, enc, data in rows:
+            turn = self._decode(enc, data)
+            if turn is None: continue
+            if turn.get("a") == LOCKED_NOTE: locked += 1
+            by_conv.setdefault(conv, []).append(turn)
+        for cid, title, title_enc, created, updated, pinned, tokens in convs:
+            if title_enc is not None:
+                try: title = coffre.unprotect(bytes(title_enc)).decode("utf-8")
+                except (coffre.CoffreError, UnicodeDecodeError): title = LOCKED_TITLE
+            clean = _clean_conversation({"id": cid, "title": title, "created": created, "updated": updated,
+                                         "pinned": bool(pinned), "tokens": tokens, "turns": by_conv.get(cid, [])})
+            if clean: self.conversations.append(clean)
+        if locked: print(f"[Historique] {locked} échange(s) privé(s) illisible(s) sur ce PC (chiffrés par une autre session Windows).")
         if self.purge(): self.save()
 
-    def save(self):
+    @staticmethod
+    def _decode(enc, data):
+        """Un échange lu dans la base (déchiffré au besoin), ou None s'il est inutilisable."""
         try:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "conversations": self.conversations}, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, self.path)
+            if enc:
+                try: data = coffre.unprotect(bytes(data))
+                except coffre.CoffreError:
+                    return {"q": LOCKED_QUESTION, "a": LOCKED_NOTE, "sources": [], "private": True}
+            turn = json.loads(bytes(data).decode("utf-8") if isinstance(data, (bytes, bytearray, memoryview)) else data)
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return None
+        return turn if isinstance(turn, dict) else None
+
+    def _seal(self, plain):
+        """Chiffre (avec un petit cache : on ne rechiffre pas un échange qui n'a pas changé). None si le coffre refuse."""
+        cache = self.__dict__.setdefault("_sealed", {})
+        if plain in cache: return cache[plain]
+        try: blob = coffre.protect(plain.encode("utf-8"))
+        except coffre.CoffreError as e:
+            if not self.__dict__.get("_seal_warned"):
+                print(f"[Historique] coffre de Windows indisponible ({e}) : les échanges privés sont gardés sous forme de note neutre.")
+                self._seal_warned = True
+            return None
+        if len(cache) > 2000: cache.clear()
+        cache[plain] = blob
+        return blob
+
+    def _write(self, conversations):
+        """Remplace tout l'historique de la base par ces discussions (une seule transaction : tout ou rien)."""
+        conv_rows, turn_rows = [], []
+        for c in conversations:
+            secret_title = bool(c["turns"]) and _secret(c["turns"][0])
+            title_enc = self._seal(c["title"]) if secret_title else None
+            conv_rows.append((c["id"], "" if secret_title else c["title"], title_enc, float(c["created"]), float(c["updated"]),
+                              1 if c["pinned"] else 0, _clean_tokens(c.get("tokens", 0))))
+            for pos, turn in enumerate(c["turns"]):
+                if _secret(turn):
+                    blob = self._seal(json.dumps(turn, ensure_ascii=False))
+                    if blob is not None:
+                        turn_rows.append((c["id"], pos, 1, blob)); continue
+                    turn = _strip_secret(turn)
+                turn_rows.append((c["id"], pos, 0, json.dumps(turn, ensure_ascii=False)))
+        with db.transaction() as cur:
+            cur.execute("DELETE FROM turns")
+            cur.execute("DELETE FROM conversations")
+            cur.executemany("INSERT INTO conversations(id, title, title_enc, created, updated, pinned, tokens) VALUES (?, ?, ?, ?, ?, ?, ?)", conv_rows)
+            cur.executemany("INSERT INTO turns(conv, pos, enc, data) VALUES (?, ?, ?, ?)", turn_rows)
+
+    def save(self):
+        if self.__dict__.get("_readonly"):
+            print("[Historique] pas d'enregistrement : la base n'a pas pu être lue au démarrage (rien n'est effacé).")
+            return False
+        try:
+            self._write(self.conversations)
             return True
-        except OSError as e:
+        except (db.Error, TypeError, ValueError) as e:
             print(f"[Historique] enregistrement impossible : {e}")
             return False
 
@@ -131,17 +227,19 @@ class HistoryStore:
     def get(self, cid):
         return next((c for c in self.conversations if c["id"] == cid), None)
 
-    def add_turn(self, cid, question, answer, sources=None, private=False, extra=None, part=None, keep_private=False):
+    def add_turn(self, cid, question, answer, sources=None, private=False, extra=None, part=None, keep_private=False, tokens=0):
         """Ajoute un échange (crée la discussion si `cid` est None ou inconnu). Retourne l'identifiant de la discussion.
         extra : données d'affichage {"agenda", "mails", "veille", "actions"} pour redessiner la réponse à l'identique.
         part : titre d'un bloc de la routine du matin (le titre fait partie du bloc, ce n'est pas une question de l'utilisateur).
-        private + keep_private=False : seule la note neutre est gardée (ni réponse, ni liens, ni capsules)."""
+        private + keep_private=False : seule la note neutre est gardée (ni réponse, ni liens, ni capsules).
+        tokens : tokens générés par l'IA pour cet échange, ajoutés au compteur de la discussion."""
         now = self._clock()
         c = self.get(cid) if cid else None
         if c is None:
             title = " ".join(question.split())[:60] or "Discussion"
-            c = {"id": uuid.uuid4().hex[:12], "title": title, "created": now, "updated": now, "pinned": False, "turns": []}
+            c = {"id": uuid.uuid4().hex[:12], "title": title, "created": now, "updated": now, "pinned": False, "turns": [], "tokens": 0}
             self.conversations.append(c)
+        c["tokens"] = _clean_tokens(c.get("tokens", 0) + _clean_tokens(tokens))
         if private and not keep_private:
             turn = {"q": question[:MAX_TEXT], "a": PRIVATE_NOTE, "sources": []}
         else:
@@ -156,6 +254,20 @@ class HistoryStore:
         self.purge(keep=c["id"])
         self.save()
         return c["id"]
+
+    def tokens(self, cid):
+        c = self.get(cid) if cid else None
+        return c.get("tokens", 0) if c else 0
+
+    def add_tokens(self, cid, n):
+        """Ajoute des tokens au compteur d'une discussion existante (sans changer sa date). Retourne False si elle n'existe pas."""
+        c = self.get(cid) if cid else None
+        n = _clean_tokens(n)
+        if c is None: return False
+        if n:
+            c["tokens"] = _clean_tokens(c.get("tokens", 0) + n)
+            self.save()
+        return True
 
     def scrub_private(self):
         """Efface de l'historique tout ce qui est privé (mails, agenda), pour les échanges déjà enregistrés : le texte devient la note

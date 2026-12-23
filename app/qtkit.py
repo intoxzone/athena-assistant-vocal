@@ -4,7 +4,7 @@ import os
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
 # --- Palette : gris anthracite + accent orange (maquette validée) ---
 BG        = "#2A2C30"
@@ -31,13 +31,14 @@ FONT = "Segoe UI"
 
 # Icônes Material : codes lus dans la police elle-même (assets\\MaterialIcons-Regular.otf, licence Apache 2.0).
 # Attention : ce ne sont PAS les nombres de Flet (ils indexent une table interne de Flet), mais les vrais codes de caractère de la police.
-ICONS = {"attach_file": 0xe0b1, "download": 0xe201, "description_outlined": 0xefae, "close": 0xe16a, "stop_circle_outlined": 0xf3e9, "settings": 0xe57f, "menu": 0xe3dc,
+ICONS = {"vpn_key": 0xe6c7, "lock_outline": 0xe3b1, "visibility": 0xe6bd, "visibility_off": 0xe6be, "check_circle": 0xe159, "error_outline": 0xe238, "warning_amber": 0xe6cc, "search": 0xe567, "arrow_forward": 0xe09b, "arrow_back": 0xe092, "waving_hand": 0xf05a3, "logout": 0xe3b3, "link": 0xe380, "attach_file": 0xe0b1, "download": 0xe201, "description_outlined": 0xefae, "close": 0xe16a, "stop_circle_outlined": 0xf3e9, "settings": 0xe57f, "menu": 0xe3dc,
          "newspaper": 0xf0541, "mic": 0xe3e1, "mic_off": 0xe3e5, "arrow_upward": 0xe0a0, "refresh": 0xe514, "content_copy": 0xe190, "check": 0xe156,
          "info_outline": 0xe33d, "help_outline": 0xe30b, "auto_stories": 0xe0bf, "open_in_new": 0xe45c, "place_outlined": 0xf2ac, "mail_outline": 0xe3c4, "event_repeat": 0xf04fb,
          "star": 0xe5f9, "add": 0xe047, "push_pin": 0xe4f4, "push_pin_outlined": 0xf2d7, "delete_outline": 0xe1bb,
          "alarm_outlined": 0xee66, "edit_outlined": 0xf00d, "timer_outlined": 0xf44a, "expand_more": 0xe246,
          "wb_sunny": 0xe6d9, "event": 0xe23e, "mail": 0xe3c3, "work": 0xe6f2, "public": 0xe4f0, "alarm": 0xe072, "auto_awesome": 0xe0b7,
          "chat": 0xe153, "arrow_downward": 0xe097, "play_arrow": 0xe4cb,
+         "headset_mic": 0xe302, "volume_up": 0xe6c5, "fiber_manual_record": 0xe265, "stop": 0xe606, "memory": 0xe3db, "desktop_windows": 0xe1c3,   # onglets des réglages
          # météo (codes lus dans la police avec fontTools)
          "wb_cloudy": 0xe6d5, "cloud": 0xe16f, "foggy": 0xf0505, "grain": 0xe2e2, "beach_access": 0xe0d6, "ac_unit": 0xe037,
          "thunderstorm": 0xf07cb, "water_drop": 0xf05a2, "air": 0xe064, "wb_twilight": 0xe6db, "device_thermostat": 0xe1c9}
@@ -219,6 +220,34 @@ class Clickable(Box):
             p.drawRoundedRect(QRectF(self.rect()), self._radius, self._radius)
 
 
+class ModalBox(Box):
+    """Boîte d'une fenêtre posée sur un voile : un clic dedans (hors bouton) ne doit pas remonter au voile, qui fermerait la fenêtre."""
+    def mousePressEvent(self, e): e.accept()
+
+
+class NoWheelCombo(QComboBox):
+    """Liste déroulante que la molette ne modifie pas : la molette fait
+    défiler la page autour (sinon on change un réglage sans le vouloir)."""
+    def wheelEvent(self, e):
+        e.ignore()
+
+
+class NoWheelSlider(QSlider):
+    """Curseur que la molette ne modifie pas (même raison)."""
+    def wheelEvent(self, e):
+        e.ignore()
+
+
+def vlay(widget, margins=(0, 0, 0, 0), spacing=0):
+    l = QVBoxLayout(widget); l.setContentsMargins(*margins); l.setSpacing(spacing)
+    return l
+
+
+def hlay(widget, margins=(0, 0, 0, 0), spacing=0):
+    l = QHBoxLayout(widget); l.setContentsMargins(*margins); l.setSpacing(spacing)
+    return l
+
+
 def row(*items, spacing=8, margins=(0, 0, 0, 0), align=Qt.AlignVCenter):
     """Ligne horizontale ; un entier dans `items` ajoute un espace de cette largeur, None un étirement."""
     w = QWidget(); l = QHBoxLayout(w)
@@ -360,3 +389,16 @@ class FlowLayout(QLayout):
             x += w + self._sp
             line_h = max(line_h, h)
         return y + line_h - rect.y()
+
+
+class ProgressBar(QWidget):
+    """Barre de progression fine (téléchargement d'un modèle, d'une mise à jour)."""
+    def __init__(self):
+        super().__init__(); self.value = 0.0; self.setFixedHeight(6)
+    def set_value(self, v):
+        self.value = max(0.0, min(1.0, float(v))); self.update()
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen)
+        r = QRectF(self.rect()); p.setBrush(QColor(BORDER)); p.drawRoundedRect(r, 3, 3)
+        if self.value > 0:
+            p.setBrush(QColor(ACCENT)); p.drawRoundedRect(QRectF(0, 0, max(6.0, r.width() * self.value), r.height()), 3, 3)

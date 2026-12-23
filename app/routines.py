@@ -1,15 +1,18 @@
 """Routines personnalisables d'Athena (« routine du matin », « routine du soir »...).
 
-Module pur : ni réseau, ni modèle, ni interface. Il décrit les types de parties, vérifie une liste de routines,
-la lit et l'écrit dans routines.json (fichier personnel, ignoré par Git), et trouve la routine demandée dans un message.
-Sans routines.json, le moteur fabrique la routine du matin d'après la section [routine] de config.toml (default_routine).
+Ni réseau, ni modèle, ni interface. Il décrit les types de parties, vérifie une liste de routines,
+la lit et l'écrit dans la base athena.db (espace « routines » de db.py ; l'ancien routines.json est importé une fois,
+puis renommé en .json.migre), et trouve la routine demandée dans un message.
+Sans routines dans la base (première ouverture d'Athena), le moteur y écrit une routine d'exemple (example_routines) :
+une routine ordinaire, que l'utilisateur modifie ou supprime comme les siennes.
 """
 import json
 import os
 import re
-import tempfile
 import unicodedata
 import uuid
+
+import db
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "routines.json")
 VERSION = 1
@@ -140,15 +143,16 @@ def new_routine(existing=()):
     return {"id": new_id(), "nom": nom, "phrases": [phrase], "parties": [new_part("meteo")]}
 
 
-def default_routine(phrases, parts, query_politics, query_world):
-    """La routine du matin telle que la décrit la section [routine] de config.toml (avant routines.json)."""
-    out = []
-    for p in parts:
-        if p == "politique": out.append({"type": "actu", "titre": "Actualité politique en France", "recherche": query_politics})
-        elif p == "monde": out.append({"type": "actu", "titre": "Actualité dans le monde", "recherche": query_world})
-        elif p == "agenda": out.append({"type": "agenda", "jour": "aujourdhui"})
-        elif p in TYPES: out.append(new_part(p))
-    return {"id": "matin", "nom": "Routine du matin", "phrases": list(phrases), "parties": out}
+def example_routines():
+    """Routine d'exemple écrite dans la base à la première ouverture d'Athena (une routine comme les autres)."""
+    def actu(titre, recherche):
+        part = new_part("actu")
+        part.update(titre=titre, recherche=recherche, periode="jour", longueur="normale")
+        return part
+    parts = [new_part("meteo"), dict(new_part("agenda"), jour="aujourdhui"), new_part("mails"), new_part("emploi"),
+             actu("Actualité politique en France", "actualité politique France aujourd'hui"),
+             actu("Actualité dans le monde", "actualité internationale monde aujourd'hui")]
+    return [{"id": "exemple-matin", "nom": "Routine du matin", "phrases": ["routine du matin", "routine matinale"], "parties": parts}]
 
 
 _DOMAIN_RE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
@@ -247,31 +251,12 @@ def check(routines):
     return clean, list(dict.fromkeys(errors))
 
 
-_cache = {"path": None, "mtime": None, "data": None}
+NS, KEY = "routines", "liste"           # emplacement dans athena.db (table kv)
+_cache = {"db": None, "data": None}       # dernières routines lues (la base ne change que par save)
 
 
-def load(path=None):
-    """Routines de routines.json : liste, ou None si le fichier n'existe pas (le moteur prend alors config.toml).
-    Un fichier abîmé est mis de côté (.bad) et None est renvoyé. Les routines invalides sont ignorées."""
-    path = path or PATH
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        _cache.update(path=path, mtime=None, data=None)
-        return None
-    if _cache["path"] == path and _cache["mtime"] == mtime:
-        return [dict(r) for r in _cache["data"]] if _cache["data"] is not None else None
-    try:
-        with open(path, encoding="utf-8") as f:
-            raw = json.load(f)
-        items = raw.get("routines") if isinstance(raw, dict) else None
-        if not isinstance(items, list): raise ValueError("forme inattendue")
-    except (OSError, ValueError) as e:
-        print(f"[Routines] {os.path.basename(path)} illisible ({type(e).__name__}) : mis de côté, routine de config.toml utilisée.")
-        try: os.replace(path, path + ".bad")
-        except OSError: pass
-        _cache.update(path=path, mtime=None, data=None)
-        return None
+def _valid(items):
+    """Routines valides et sans conflit (les autres sont ignorées, avec une ligne dans le journal)."""
     good = []
     for r in items:
         one, errs = check([r])
@@ -286,28 +271,56 @@ def load(path=None):
             if norm(r["nom"]) in names or ps & phrases: continue
             kept.append(r); names.add(norm(r["nom"])); phrases |= ps
         good = kept
-    _cache.update(path=path, mtime=mtime, data=good)
+    return good
+
+
+def _from_file(raw):
+    """Ancien routines.json → liste à importer (forme inattendue : TypeError, le fichier est mis de côté en .bad)."""
+    items = raw.get("routines") if isinstance(raw, dict) else None
+    if not isinstance(items, list): raise TypeError("forme inattendue")
+    return _valid(items)
+
+
+def load(path=None):
+    """Routines de la base : liste (vide si l'utilisateur les a toutes supprimées), ou None s'il n'y en a encore jamais eu
+    (le moteur écrit alors la routine d'exemple). L'ancien fichier `path` (routines.json) est importé une fois ; abîmé,
+    il est mis de côté (.bad). Base illisible : [] (rien n'est remplacé par l'exemple). Les routines invalides sont ignorées."""
+    path = path or PATH
+    if _cache["db"] == db.DB_PATH and _cache["data"] is not None:
+        return [dict(r) for r in _cache["data"]]
+    missing = object()
+    try:
+        db.migrate_json(NS, path, _from_file, lambda items: db.put(NS, KEY, items))
+        raw = db.get(NS, KEY, missing)
+    except db.Error as e:
+        print(f"[Routines] lecture impossible ({e}) : aucune routine pour l'instant.")
+        return []
+    if raw is missing: return None
+    if not isinstance(raw, list):
+        print("[Routines] routines illisibles dans la base : aucune routine pour l'instant.")
+        return []
+    good = _valid(raw)
+    _cache.update(db=db.DB_PATH, data=good)
     return [dict(r) for r in good]
 
 
 def save(routines, path=None):
-    """Vérifie puis enregistre (écriture atomique). Retourne la liste des erreurs (vide = enregistré)."""
-    path = path or PATH
+    """Vérifie puis enregistre dans la base (tout ou rien). Retourne la liste des erreurs (vide = enregistré).
+    `path` (ancien routines.json) n'est plus écrit ; il est seulement importé avant, s'il existe encore."""
     clean, errors = check(routines)
     if errors: return errors                 # une liste vide est permise : « aucune routine »
-    data = json.dumps({"version": VERSION, "routines": clean}, ensure_ascii=False, indent=2)
-    folder = os.path.dirname(path) or "."
-    fd, tmp = tempfile.mkstemp(prefix=".routines-", suffix=".tmp", dir=folder)
+    _cache.update(db=None, data=None)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(data)
-        os.replace(tmp, path)
-    except OSError as e:
-        try: os.remove(tmp)
-        except OSError: pass
-        return [f"écriture impossible ({e.strerror or e})"]
-    _cache.update(path=None, mtime=None, data=None)
+        db.migrate_json(NS, path or PATH, _from_file, lambda items: db.put(NS, KEY, items))   # jamais écrasé par un import tardif
+        db.put(NS, KEY, clean)
+    except (db.Error, TypeError, ValueError) as e:
+        return [f"enregistrement impossible ({e})"]
     return []
+
+
+def exists_aside(path=None):
+    """Vrai si un ancien routines.json abîmé a été mis de côté (.bad) : il y avait des routines, on n'écrit pas l'exemple."""
+    return os.path.exists((path or PATH) + ".bad")
 
 
 def find(routines, text):

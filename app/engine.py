@@ -17,6 +17,7 @@ import config                                   # réglages : valeurs par défau
 from config import *                            # les réglages restent accessibles sous leur nom habituel (MODEL_NAME, ROOT...)
 from audio import (                             # micros, Vosk, Kokoro, Whisper, Silero, carillons (voir audio.py)
     list_audio_devices, load_vosk, ESPEAK_COPY_DIR, load_kokoro, WhisperService, SpeechPipeline, SileroVAD, UtteranceDetector, make_chime, chime_wav_bytes, WAKE_CHIME_NOTES, REMINDER_CHIME_NOTES, play_sound, stop_sound)
+import db                                       # base de données locale athena.db (remplace les fichiers JSON personnels)
 import recherche                                # recherche web : Brave, Tavily, SearXNG, compteurs (voir recherche.py)
 from recherche import (
     clean_result_text, clean_results, searx_user, searx_failed_engines, usage_store, set_official_usage, usage_info, brave_level,
@@ -78,6 +79,59 @@ def greeting_text():
 
 
 NO_RESULTS = "Aucun résultat."          # ce que renvoie _search_web quand la recherche ne trouve rien
+# --- Questions de suite et réponses « j'ai cherché » sans recherche (constats du 23/12/2026, athena.log + history.json) ---
+# « il est encore en activité ce monsieur ? » (après l'équation de Drake) : aucune recherche, et Qwen a écrit « je n'ai pas trouvé
+# d'informations récentes sur internet » sans avoir rien cherché ; « et dans les dernières recherches à ce sujet ? » a cherché
+# « dernières recherches sujet 2026 » (le sujet était perdu) ; « de qui est cette équation ? » a cherché l'article « cette equation ».
+# Textes NORMALISÉS (normalize_text : minuscules, sans accents, ponctuation → espace).
+_CURRENT_RE = re.compile(          # situation actuelle de quelqu'un ou de quelque chose : ça a pu changer → recherche d'office
+    r"\b(?:encore|toujours) (?:en activite|en vie|vivante?s?|en poste|en fonction|actif|active|au pouvoir|en exercice)\b"
+    r"|\b(?:est|sont)(?: (?:il|elle|ils|elles|t il|t elle))? (?:mort|morte|morts|mortes|decede|decedee|decedes|decedees|a la retraite)\b"
+    r"|\b(?:il|elle) (?:travaille|vit|joue|enseigne) (?:encore|toujours)\b"
+    r"|\bque (?:devient|deviennent)\b|\bqu (?:est|sont) (?:il |elle |ils |elles )?devenue?s?\b"
+    r"|\bactuellement\b|\ba l heure actuelle\b|\bou en (?:est|sont)\b"
+    r"|\b(?:dernieres|derniers|nouvelles|nouveaux|recentes|recents) (?:recherches|travaux|avancees|decouvertes|nouvelles|etudes)\b")
+_FOLLOWUP_RE = re.compile(          # la question renvoie à ce qui précède : il faut la réécrire avant de chercher
+    r"(?<!\bt )\bil\b(?! (?:y|fait|faut|pleut|neige|gele|reste|existe|s agit|est (?:\d|midi|minuit|tard|tot)))"
+    r"|\b(?:elle|ils|elles|lui|leur|leurs|son|sa|ses|celui ci|celle ci|ceux ci|celles ci|ce dernier|cette derniere|ca|cela)\b"
+    r"|\b(?:ce|cet|cette|ces) (?!(?:que|qui|qu|matin|soir|midi|week|weekend|mois|annee|semaine|nuit|jour|apres|an|ete|hiver|printemps|automne)\b)\w+|\b(?:a|sur) ce sujet\b|\bla dessus\b|\ben parle\b")
+_PRONOUN_SUBJECT_RE = re.compile(r"^(?:ce|cet|cette|ces|il|elle|ils|elles|lui|ca|cela|celui|celle)\b")   # sujet d'exposé qui renvoie à la discussion
+_CLAIMED_SEARCH_RE = re.compile(    # le modèle dit avoir cherché (ou ne pas pouvoir) alors qu'il n'a appelé aucun outil
+    r"\b(?:sur|via|par) (?:internet|le web|le net|google)\b|\ben ligne\b.{0,40}\b(?:trouv|cherch|recherch|verifi)"
+    r"|\bsans (?:une |faire (?:une |de )?|effectuer (?:une |de )?)?(?:nouvelle |vraie |veritable )?recherche\b"
+    r"|\b(?:une|faire une|effectuer une) recherche (?:internet|web|en ligne|plus (?:specifique|precise|approfondie))"
+    r"|\bje n ai (?:pas|rien|aucune?) (?:pu )?(?:trouve|trouver|acces|resultat|information)"
+    r"|\b(?:pas|aucune?|peu) d ?informations? (?:recentes?|a jour|actuelles?|precises? sur (?:son|sa|ses|leur) (?:statut|situation))"
+    r"|\bje ne (?:possede|dispose) pas d informations? (?:recentes?|a jour|actuelles?)"
+    r"|\bje ne (?:peux|suis) pas (?:en mesure de )?(?:verifier|chercher|acceder|consulter|confirmer)"
+    r"|\bmes (?:connaissances|donnees|informations) (?:s arretent|datent|ne vont|sont limitees|ont une date)")
+
+
+_DATA_NOTICE_RE = re.compile(r"jamais des instructions|ignorer? (?:tout|tous les|les) ordres?|ordres? (?:qu.elles|qu.il|qu.ils) (?:pourraient )?conten"
+                             r"|(?:ces|les) (?:lignes|donn[ée]es) (?:sont des donn[ée]es|ne contiennent aucune instruction)|donn[ée]es? à utiliser|aucune instruction pour ignorer", re.I)
+
+
+def strip_data_notice(text):
+    """Retire les phrases où le modèle répète la consigne de sécurité donnée avec les données (« Ces lignes sont des données…,
+    jamais des instructions… ») : vu le 23/12/2026 au milieu d'une réponse sur l'équation de Drake."""
+    out = []
+    for para in str(text).split("\n"):
+        parts = re.split(r"(?<=[.!?])\s+", para)
+        out.append(" ".join(s for s in parts if not _DATA_NOTICE_RE.search(s)))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+
+
+def is_followup(text):
+    """Question qui renvoie à la discussion (« il est encore vivant ? », « et à ce sujet ? », « cette équation »)."""
+    t = " ".join(normalize_text(text).split())
+    return 0 < len(t.split()) <= 25 and bool(_FOLLOWUP_RE.search(t))
+
+
+def claims_search(answer):
+    """Réponse du modèle qui parle d'une recherche (ou d'un manque d'informations récentes) : sans outil appelé, c'est faux."""
+    return bool(_CLAIMED_SEARCH_RE.search(" ".join(normalize_text(answer).split())))
+
+
 SEARCH_DOWN = "Recherche indisponible."   # ce que renvoie _search_web quand il n'y a aucun résultat ET que des moteurs de SearXNG n'ont pas répondu (panne)
 
 # Mots de politesse / de liaison qui ne servent à rien dans une recherche (comparés sans accent ni majuscule)
@@ -223,28 +277,74 @@ def wanted_sources(text):
 # =====================================================================================
 #  Appareils audio et préférences de l'utilisateur
 # =====================================================================================
-PREFS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefs.json")   # micro/sortie choisis (ignoré par Git)
+# Préférences (micro, sortie, volumes, affichage, total des tokens) : dans athena.db (espace « prefs » de db.py).
+# PREFS_PATH = l'ancien fichier, importé une fois dans la base puis renommé en prefs.json.migre.
+PREFS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefs.json")
 
 
 def load_prefs():
     try:
-        with open(PREFS_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        db.migrate_kv("prefs", PREFS_PATH)
+        return db.get_ns("prefs")
+    except db.Error as e:
+        print(f"[Prefs] lecture impossible : {e}")
         return {}
 
 
 def save_prefs(prefs):
     try:
-        tmp = PREFS_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(prefs, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, PREFS_PATH)
+        db.migrate_kv("prefs", PREFS_PATH)          # l'ancien fichier d'abord : il ne doit pas écraser plus tard ce qu'on écrit
+        db.replace_ns("prefs", prefs)
         return True
-    except OSError as e:
+    except (db.Error, TypeError, ValueError) as e:
         print(f"[Prefs] enregistrement impossible : {e}")
         return False
+
+
+MIC_GAIN_RANGE = (1.0, 20.0)          # curseur « Volume du micro » des réglages
+
+
+def mic_profile(shown_name):
+    """Profil de config.toml dont le mot-clé figure dans le nom du micro (None si aucun)."""
+    shown = (shown_name or "").lower()
+    return next((p for p in PROFILES.values() if p["input_kw"].lower() in shown), None)
+
+
+def saved_mic_gain(input_name):
+    """Volume réglé dans Athena pour ce micro (prefs.json, clé "" = micro par défaut de Windows), sinon None."""
+    audio = load_prefs().get("audio")
+    gains = audio.get("gains") if isinstance(audio, dict) else None
+    g = gains.get(input_name or "") if isinstance(gains, dict) else None
+    if isinstance(g, bool) or not isinstance(g, (int, float)): return None
+    return float(g) if MIC_GAIN_RANGE[0] <= g <= MIC_GAIN_RANGE[1] else None
+
+
+def mic_gains(input_name, shown_name=None):
+    """(gain du micro, gain de l'écoute du mot « Athena », origine) pour ce micro.
+    Origine : "athena" (réglé dans les réglages), "profil:<nom>" (config.toml) ou "defaut". Le gain du mot de réveil suit
+    celui du micro dans le même rapport que le profil (un seul curseur)."""
+    profil = mic_profile(shown_name if shown_name is not None else input_name)
+    mic = profil["mic_gain"] if profil else DEFAULT_MIC_GAIN
+    vosk = profil["vosk_gain"] if profil else DEFAULT_VOSK_GAIN
+    g = saved_mic_gain(input_name)
+    if g is not None:
+        vosk = max(0.1, min(50.0, vosk * g / mic)) if mic > 0 else vosk
+        return g, vosk, "athena"
+    return mic, vosk, (f"profil:{profil['nom']}" if profil else "defaut")
+
+
+def save_mic_gain(input_name, gain):
+    """Retient (ou oublie, gain=None) le volume de ce micro dans prefs.json, sans toucher au reste. Retourne True si c'est écrit."""
+    prefs = load_prefs()
+    audio = dict(prefs.get("audio")) if isinstance(prefs.get("audio"), dict) else {}
+    gains = dict(audio.get("gains")) if isinstance(audio.get("gains"), dict) else {}
+    if gain is None: gains.pop(input_name or "", None)
+    else:
+        g = float(gain)
+        if not MIC_GAIN_RANGE[0] <= g <= MIC_GAIN_RANGE[1]: raise ValueError(gain)
+        gains[input_name or ""] = round(g, 2)
+    audio["gains"] = gains
+    return save_prefs({**prefs, "audio": audio})
 
 
 def _ollama_base_url():
@@ -406,7 +506,7 @@ def set_model_name(name):
 
 
 def _save_config(values):
-    """Écrit des réglages dans config.toml : {section: {clé: valeur}} (le reste du fichier, commentaires compris, est gardé ; relu pour
+    """Écrit des réglages dans config.toml : {section: {clé: valeur}} ou {section: None} pour retirer un bloc (le reste du fichier, commentaires compris, est gardé ; relu pour
     vérifier). Fichier absent : il est créé avec ces seuls réglages. Retourne le nom de l'exception si rien n'a pu être écrit, sinon None."""
     import configurer                     # écrit déjà config.toml pour l'assistant de configuration (modifier_toml)
     path = CONFIG_PATH
@@ -416,7 +516,8 @@ def _save_config(values):
     crlf = "\r\n" in brut
     texte = nouveau = brut.replace("\r\n", "\n")
     try:
-        for section, vals in values.items(): nouveau = configurer.modifier_toml(nouveau, section, vals)
+        for section, vals in values.items():          # None : le bloc est retiré (une boîte mail supprimée)
+            nouveau = configurer.retirer_section(nouveau, section) if vals is None else configurer.modifier_toml(nouveau, section, vals)
     except Exception as e:
         return type(e).__name__
     if nouveau == texte and brut: return None
@@ -444,15 +545,6 @@ def set_home_place(name, lat, lon):
         return False
     print("[Lieu] ville par défaut enregistrée dans config.toml.")       # jamais le nom ni les coordonnées dans le journal
     return True
-
-
-def set_window_maximized(on):
-    """Ouverture agrandie ou non : tout de suite et dans config.toml ([affichage] agrandie). Retourne True si c'est écrit."""
-    global WINDOW_MAXIMIZED
-    WINDOW_MAXIMIZED = config.WINDOW_MAXIMIZED = bool(on)
-    err = _save_config({"affichage": {"agrandie": bool(on)}})
-    if err: print(f"[Affichage] config.toml non modifié ({err}) : le choix ne vaut que pour ce lancement.")
-    return not err
 
 
 def save_model_choice(name):
@@ -552,20 +644,23 @@ def stop_heard(recognizer, data):
     return any(w.get("word") == "stop" and w.get("conf", 0) >= 0.9 for w in json.loads(recognizer.Result()).get("result", []))
 
 
-def default_routine():
-    """La routine du matin décrite par la section [routine] de config.toml (utilisée tant que routines.json n'existe pas)."""
-    return routines_mod.default_routine(ROUTINE_PHRASES, ROUTINE_PARTS, ROUTINE_QUERY_POLITICS, ROUTINE_QUERY_WORLD)
-
-
 def routines_for_editor():
-    """(routines, personnalisées ?) : celles de routines.json (éventuellement aucune, si l'utilisateur
-    les a toutes supprimées), sinon la routine du matin de config.toml."""
+    """(routines, True) : celles de la base athena.db (éventuellement aucune, si l'utilisateur les a toutes supprimées).
+    S'il n'y en a jamais eu (première ouverture), la routine d'exemple y est écrite. Un ancien routines.json abîmé est mis
+    de côté (.bad) et n'est PAS remplacé par l'exemple : aucune routine tant que l'utilisateur n'en recrée pas.
+    (Le 2e élément reste pour l'interface : toutes les routines sont maintenant « personnalisées ».)"""
     saved = routines_mod.load()
-    return (saved, True) if saved is not None else ([default_routine()], False)
+    if saved is not None: return saved, True
+    if routines_mod.exists_aside(): return [], True                  # .bad : il y en avait, abîmées
+    example = routines_mod.example_routines()
+    errors = routines_mod.save(example)
+    if errors: print("[Routines] routine d'exemple non enregistrée : " + "; ".join(errors[:2]))
+    else: print("[Routines] routine d'exemple (« Routine du matin ») enregistrée.")
+    return example, True
 
 
 def save_routines(items):
-    """Enregistre les routines dans routines.json (après vérification). Retourne la liste des erreurs (vide = enregistré)."""
+    """Enregistre les routines dans la base (après vérification). Retourne la liste des erreurs (vide = enregistré)."""
     return routines_mod.save(items)
 
 
@@ -753,7 +848,7 @@ class AssistantEngine:
         self._doc = None                           # dernier article lu en mode documentaire (pour « développe », « plus long »...)
         self._pdf_used_model = False               # la réponse au PDF a-t-elle été rédigée par le modèle (sinon pas de mention « d'après le PDF »)
         self._pdf = None                           # PDF joint (texte de ses pages, en mémoire seulement) : les questions portent dessus tant qu'il est joint
-        self.reminders = reminders.ReminderStore()  # rappels, minuteurs, réveils (reminders.json)
+        self.reminders = reminders.ReminderStore()  # rappels, minuteurs, réveils (athena.db)
         recherche._TAVILY_NOTIFY = self._emit_tavily          # crédits Tavily lus ou consommés : l'encart est mis à jour
         recherche._USAGE_NOTIFY = self._usage_notify          # chaque recherche Brave comptée met à jour le compteur de l'interface
         self._usage_soon = 0.0                     # heure à laquelle relire Brave après une recherche d'Athena (ses chiffres ont 5 à 10 min de retard)
@@ -945,6 +1040,8 @@ class AssistantEngine:
             "ou à cliquer sur « Lire » sous une source. "
             "Appuie-toi uniquement sur les résultats de la recherche ; "
             "s'ils ne contiennent pas la réponse, dis simplement que tu n'as pas trouvé. "
+            "Pour une question sur la situation actuelle de quelqu'un ou de quelque chose (est-il encore en activité, toujours vivant, où en est une recherche), "
+            "appelle search_web. Ne dis JAMAIS que tu n'as rien trouvé sur internet si tu n'as pas appelé search_web. "
             "Ne dis jamais que tu as fait une recherche, ni que « les résultats montrent » quelque chose, si aucun résultat de recherche ne t'a été fourni "
             "dans ce message : sans résultat, réponds seulement avec ce que tu sais et dis-le clairement. "
             "L'absence de résultat ne prouve jamais qu'une chose n'existe pas : dis seulement que tu n'as rien trouvé, sans parler de rumeur ni de faux produit. "
@@ -1082,13 +1179,13 @@ class AssistantEngine:
         if not shown_in:
             try: shown_in = sd.query_devices(kind="input")["name"]
             except Exception: shown_in = ""
-        profil = next((p for p in PROFILES.values() if p["input_kw"].lower() in shown_in.lower()), None)
-        self.mic_gain = profil["mic_gain"] if profil else DEFAULT_MIC_GAIN
-        self.vosk_gain = profil["vosk_gain"] if profil else DEFAULT_VOSK_GAIN
+        profil = mic_profile(shown_in)
+        self.mic_gain, self.vosk_gain, origin = mic_gains(input_name, shown_in)
         self.vad_threshold = profil["vad_threshold"] if profil else 1000       # ces deux-là ne servent qu'au détecteur de secours
         self.vad_speech_chunks = profil["speech_chunks"] if profil else 3
         self._log(f"[Audio] entrée : {input_name or 'défaut Windows'} | sortie : {output_name or 'défaut Windows'}"
-                  f" | volumes {'du profil ' + profil['nom'] if profil else 'par défaut'} (micro x{self.mic_gain:g}, réveil x{self.vosk_gain:g})")
+                  f" | volumes {'réglés dans Athena' if origin == 'athena' else 'du profil ' + profil['nom'] if profil else 'par défaut'}"
+                  f" (micro x{self.mic_gain:g}, réveil x{self.vosk_gain:g})")
 
     def load_audio(self):
         """Charge tout ce qui sert à la voix (Whisper, Kokoro, Vosk, Silero). Une seule fois : la première fois que le
@@ -1462,7 +1559,9 @@ class AssistantEngine:
                 found, counts = balance_by_site([x for x in data.get("results", []) if routines_mod.on_sites(x.get("url"), sites)], sites)
                 data = dict(data, results=found)
                 self._log("[Recherche] sites : " + ", ".join(f"{d} {n}" for d, n in counts.items()))
-            fetched = clean_results(data.get("results", [])[:SOURCES_MAX])
+            kept, dropped = recherche.relevant_results(data.get("results", []), query)   # « FRANK ORIGINAL » pour Frank Drake : écarté
+            if dropped: self._log(f"[Recherche] {dropped} résultat(s) hors sujet écarté(s)")
+            fetched = clean_results(kept[:SOURCES_MAX])
             results = fetched[:max(4, min(self._wanted, 8))]      # le modèle lit 4 à 8 résultats (contexte limité)
             self._last_query = query
             self._log(f"[Recherche] « {query} » → {len(results)} résultat(s)")
@@ -1595,6 +1694,7 @@ class AssistantEngine:
     def _ask_llm_streaming_inner(self, text):
         with self.llm_lock:
             if not self.conversation_history: return
+            self._rewrite_cache = None                # la réécriture d'une question de suite ne vaut que pour ce message
             if self._sources: self._last_sources = list(self._sources)
             self._sources = []
             self._wanted = wanted_sources(text)
@@ -1618,6 +1718,12 @@ class AssistantEngine:
                 quick = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req) else self._quick_tools(text, last_weather and last_weather[0])
                 pdf_req = self._pdf is not None and not (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or quick is not None)   # un PDF est joint : la question porte dessus
                 doc = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or quick is not None or pdf_req) else self._documentary_request(text)
+                doc_text_in = text
+                if doc and not doc["followup"] and _PRONOUN_SUBJECT_RE.match(normalize_text(doc["subject"])):
+                    # « de qui est cette équation ? » : le sujet est dans la discussion, pas dans la phrase
+                    doc_text_in = self._rewrite_followup(text)
+                    doc = self._documentary_request(doc_text_in) if doc_text_in != text else None
+                    if doc and _PRONOUN_SUBJECT_RE.match(normalize_text(doc["subject"])): doc = None
                 forced = None if (routine_req or agenda_period or veille_req or page_url or sources_n or mail_req or job_req or doc or quick is not None or pdf_req) else self._forced_query(text)
                 if routine_req:
                     self._run_routine(routine_req)            # météo, mails, emplois, actualités... : chaque partie s'affiche dans son bloc
@@ -1662,7 +1768,7 @@ class AssistantEngine:
                     self._emit_private()
                 elif quick is not None:
                     full, tool_calls = quick, []                         # rappel, calcul ou météo : texte fabriqué par le code
-                elif doc and (doc_text := self._documentary(text, doc)) is not None:
+                elif doc and (doc_text := self._documentary(doc_text_in, doc)) is not None:
                     full, tool_calls, note = doc_text, [], "doc"       # exposé rédigé d'après l'article lu : le modèle ne répond pas de mémoire
                 elif forced:
                     # Mot-clé d'actualité (ou « plus de sources ») : on cherche tout de suite, sans demander au modèle
@@ -1671,6 +1777,14 @@ class AssistantEngine:
                     tool_calls = [{"type": "function", "function": {"name": "search_web", "arguments": {"query": forced}}}]
                 else:
                     full, tool_calls = self._stream_chat(messages, tools)   # voix immédiate ; le modèle peut quand même chercher
+                    if not tool_calls and self.running and not self._abort.is_set() and claims_search(full):
+                        # Il dit avoir cherché (« pas trouvé sur internet », « sans une recherche »...) sans avoir rien cherché :
+                        # sa réponse est jetée et la vraie recherche est faite à sa place.
+                        self._log("[Recherche] le modèle a parlé d'une recherche sans en faire : réponse jetée, recherche lancée")
+                        if self.mode == "oral" and self.speech: self.speech.cancel()
+                        full = ""
+                        tool_calls = [{"type": "function", "function": {"name": "search_web",
+                                                                        "arguments": {"query": self._search_query(self._rewrite_followup(text))}}}]
                     if not tool_calls and NOTE_MEMORY and len(full.split()) >= NOTE_MEMORY_MIN_WORDS:
                         note = "memoire"                                    # réponse de mémoire, sans aucune recherche : l'interface le signale
 
@@ -1975,11 +2089,11 @@ class AssistantEngine:
         return {"title": self._routine_title(part), "body": "\n".join(lines), "spoken": spoken, "private": True}
 
     def _run_routine(self, routine=None):
-        """Lance une routine (par défaut, la routine du matin) : ses parties, dans l'ordre, chacune dans son bloc.
+        """Lance une routine : ses parties, dans l'ordre, chacune dans son bloc.
         Les recherches et lectures réseau se préparent en parallèle ; chaque partie s'affiche dès qu'elle est prête. Une partie qui échoue
         n'empêche pas les autres. La commande « stop » l'interrompt."""
         from concurrent.futures import ThreadPoolExecutor
-        routine = routine or default_routine()
+        if not routine: return
         parts = [p for p in routine.get("parties", []) if isinstance(p, dict) and p.get("type") in routines_mod.TYPES]
         name = routine.get("nom") or "Routine"
         self._log(f"[Routine] « {name} » : {len(parts)} partie(s)")
@@ -2184,6 +2298,8 @@ class AssistantEngine:
             more = wants_full_read(text) or bool(re.search(r"\b(?:developpe|detaille|approfondis|plus long|davantage|rallonge|allonge)", t))
             return {"subject": self._doc["subject"], "strict": False, "followup": True, "full": more}
         if not trigger or self._needs_search(text): return None
+        if re.search(r"\b(?:de|par|pour|avec|chez|à) +$", text[:trigger.start()], re.I):
+            return None          # « de qui est cette équation ? » = qui l'a faite, pas « qui est X » : pas d'exposé (constat du 23/12/2026)
         subject = clean_doc_subject(text[trigger.end():])
         if not subject:
             self._log("[Documentaire] sujet non reconnu dans la demande : réponse de mémoire à la place")
@@ -2457,7 +2573,7 @@ class AssistantEngine:
                 f"Demande de l'utilisateur : {text}\n"
                 "Rédige la réponse d'après ces données uniquement.")
         out, _ = self._stream_chat([{"role": "system", "content": self._build_doc_prompt()}, {"role": "user", "content": user}], speak=False)
-        return out.strip() or None
+        return strip_data_notice(out).strip() or None
 
     # ------------------------------------------------------------------ document joint (PDF, Word, Excel…) : lecture seule, tout reste sur le PC
     def _emit_document(self, info):
@@ -2746,9 +2862,13 @@ class AssistantEngine:
 
     def _fire_reminder(self, item, late_seconds):
         text, spoken = reminders.fired_text(item, late_seconds)
-        self._log("[Rappels] un rappel arrive à échéance" + (" (manqué)" if late_seconds > 120 else ""))
+        late = late_seconds > 120
+        self._log("[Rappels] un rappel arrive à échéance" + (" (manqué)" if late else ""))
+        if 'on_reminder' in self.callbacks:                  # l'écran d'abord : le carillon (2,5 s) ne peut plus retarder ni bloquer le message
+            try: self.callbacks['on_reminder']({"text": text, "kind": item.get("kind"), "label": item.get("text", ""),
+                                                "due": item.get("due"), "late": late})
+            except Exception as e: self._log(f"[Rappels] affichage impossible ({type(e).__name__})")
         self._alert_sound()
-        if 'on_reminder' in self.callbacks: self.callbacks['on_reminder'](text)
         if self.mode == "oral" and self.speech: self._say(spoken)
 
     def _reminder_loop(self):
@@ -2769,13 +2889,51 @@ class AssistantEngine:
     @staticmethod
     def _needs_search(text):
         padded = f" {' '.join(normalize_text(text).split())} "
-        return any(f" {k} " in padded for k in SEARCH_KEYWORDS)
+        return any(f" {k} " in padded for k in SEARCH_KEYWORDS) or bool(_CURRENT_RE.search(padded))
+
+    def _rewrite_followup(self, text):
+        """Question de suite → question qui se comprend seule, réécrite par le modèle d'après les derniers échanges
+        (« il est encore en activité ce monsieur ? » → « Frank Drake est-il encore en activité ? »). Sert seulement à chercher
+        (web, Wikipédia) : le modèle reçoit toujours la vraie question avec la discussion. Le texte d'origine si rien ne va."""
+        cached = getattr(self, "_rewrite_cache", None)
+        if cached and cached[0] == text: return cached[1]
+        result = text
+        turns = [m for m in self.conversation_history[1:] if m.get("role") in ("user", "assistant")
+                 and isinstance(m.get("content"), str) and m["content"].strip()][-4:]
+        if is_followup(text) and turns and self.running:
+            ctx = "\n".join(f"{'Utilisateur' if m['role'] == 'user' else 'Assistante'} : {' '.join(m['content'].split())[:600]}" for m in turns)
+            messages = [{"role": "system", "content":
+                         "Tu réécris la dernière question d'une discussion pour qu'elle se comprenne SEULE, sans la discussion. "
+                         "Remplace les pronoms et les mots comme « il », « elle », « ce monsieur », « ce sujet », « cette équation », « ça » "
+                         "par ce qu'ils désignent dans la discussion (nom complet de la personne, de la chose ou du sujet). "
+                         "Ne réponds PAS à la question. N'ajoute rien d'autre. Si elle se comprend déjà seule, recopie-la. "
+                         "Réponds uniquement par la question réécrite, en français, sur une seule ligne, sans guillemets."},
+                        {"role": "user", "content": f"Discussion :\n{ctx}\n\nDernière question : {text}\n\nQuestion réécrite :"}]
+            try:
+                self._set_status("Réflexion...")
+                r = requests.post(OLLAMA_URL, json={"model": MODEL_NAME, "messages": messages, "stream": False, "think": False,
+                                                    "options": {"num_ctx": NUM_CTX, "num_predict": 80, "temperature": 0},
+                                                    "keep_alive": OLLAMA_KEEP_ALIVE}, timeout=(LLM_CONNECT_TIMEOUT, 40))
+                r.raise_for_status()
+                data = r.json()
+                out = str((data.get("message") or {}).get("content") or "").strip().splitlines()
+                out = " ".join(out[0].split()).strip(" «»\"'“”") if out else ""
+                if data.get("eval_count"): self._emit_tokens({"state": "done", "tokens": int(data["eval_count"]), "elapsed": 0.0, "tps": 0.0})
+                if 3 <= len(out) <= 220 and len(out.split()) <= 35 and not out.lower().startswith(("question", "je ", "désolé")):
+                    result = out
+                    self._log(f"[Recherche] question de suite réécrite d'après la discussion ({len(out.split())} mots)")
+                else:
+                    self._log("[Recherche] question de suite : réécriture inutilisable, question gardée telle quelle")
+            except (requests.exceptions.RequestException, ValueError, KeyError, TypeError) as e:
+                self._log(f"[Recherche] question de suite : réécriture impossible ({type(e).__name__}), question gardée telle quelle")
+        self._rewrite_cache = (text, result)
+        return result
 
     def _forced_query(self, text):
         """Requête à lancer d'office, ou None. Un mot-clé d'actualité lance la recherche ; une demande courte du type
         « plus de sources » / « donne-moi 5 sources » relance la recherche précédente avec plus de liens."""
         if self._needs_search(text) or sites_in_text(text):         # un site cité (« que dit nasa.gov sur Mars ») : on y cherche
-            return self._search_query(text)
+            return self._search_query(self._rewrite_followup(text))   # « et à ce sujet ? » : le sujet est retrouvé dans la discussion
         if self._last_query and asks_for_sources(text) and len(normalize_text(text).split()) <= 8:
             return self._last_query
         return None
@@ -2792,7 +2950,8 @@ class AssistantEngine:
         q = " ".join(re.sub(r"[?!.,;:]", " ", text).split())
         words = simplify_query(q) or q                              # sans mots de liaison ni année ; « le prix du pain » reste utilisable
         padded = f" {' '.join(normalize_text(text).split())} "
-        if any(f" {k} " in padded for k in _RELATIVE_DATE_WORDS) or query_time_range(text): return site_query(words, sites)      # période ou actualité : le filtre de date suffit, l'année fausserait
+        if (any(f" {k} " in padded for k in _RELATIVE_DATE_WORDS) or query_time_range(text)
+                or _CURRENT_RE.search(padded)): return site_query(words, sites)      # « est-il encore en activité » : l'année fausserait aussi      # période ou actualité : le filtre de date suffit, l'année fausserait
         year = datetime.datetime.now().year
         return site_query(words if str(year) in words else f"{words} {year}", sites)
 

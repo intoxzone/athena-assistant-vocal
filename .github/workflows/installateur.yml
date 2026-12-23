@@ -1,0 +1,94 @@
+# Fabrique l'installateur Windows d'Athena (Athena-Setup-<version>.exe) et l'ajoute a la version.
+#
+# Quand une version (Release) est publiee sur GitHub :
+#   1. le code de cette version est recupere ;
+#   2. Inno Setup 6.7.3 est installe (fichier officiel, empreinte SHA-256 verifiee) ;
+#   3. app/installateur/construire.ps1 fabrique l'installateur ;
+#   4. Athena-Setup-<version>.exe et son empreinte (.sha256) sont ajoutes a la version.
+# Le numero vient de l'etiquette (v0.13.0 -> 0.13.0) et doit etre celui du badge du README :
+# sinon rien n'est fabrique (version creee AVANT d'avoir publie le code avec « publier » ?).
+# L'installateur arrive dans la version quelques minutes apres sa publication.
+#
+# Essai sans creer de version : onglet Actions > « Installateur Windows » > Run workflow.
+# L'installateur est alors fabrique a partir de la branche choisie et range dans les
+# « Artifacts » de l'execution (7 jours) ; rien n'est ajoute a une version.
+
+name: Installateur Windows
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installateur:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+      INNO_SHA256: 9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+
+      - name: Installer Inno Setup 6.7.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Fichier = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri $env:INNO_URL -OutFile $Fichier
+          $Empreinte = (Get-FileHash $Fichier -Algorithm SHA256).Hash.ToLower()
+          if ($Empreinte -ne $env:INNO_SHA256) { throw "Empreinte inattendue pour Inno Setup : $Empreinte" }
+          $Dossier = Join-Path $env:RUNNER_TEMP 'InnoSetup6'
+          $P = Start-Process $Fichier -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$Dossier" -Wait -PassThru
+          if ($P.ExitCode -ne 0) { throw "installation d'Inno Setup : code $($P.ExitCode)" }
+          if (-not (Test-Path (Join-Path $Dossier 'ISCC.exe'))) { throw 'ISCC.exe introuvable apres installation' }
+          Add-Content -Path $env:GITHUB_PATH -Value $Dossier
+
+      - name: Fabriquer l'installateur
+        shell: pwsh
+        env:
+          # Tout passe par des variables : jamais de ${{ }} dans le script (pas d'injection par un nom de version).
+          EVENEMENT: ${{ github.event_name }}
+          ETIQUETTE: ${{ github.event.release.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Readme = [IO.File]::ReadAllText((Join-Path $PWD 'README.md'))
+          if ($Readme -notmatch 'badge/version-([0-9]+\.[0-9]+\.[0-9]+)') { throw 'badge de version introuvable dans le README' }
+          $Badge = $Matches[1]
+          if ($env:EVENEMENT -eq 'release') {
+            if ($env:ETIQUETTE -notmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') { throw "etiquette inattendue : $env:ETIQUETTE (forme attendue : v0.13.0)" }
+            $Version = $Matches[1]
+            if ($Version -ne $Badge) { throw "La version $Version ne correspond pas au badge du README ($Badge) : publie le code avec publier AVANT de creer la version." }
+          } else {
+            $Version = $Badge
+          }
+          & ./app/installateur/construire.ps1 -Version $Version -Sortie (Join-Path $PWD 'sortie')
+          $Exe = Join-Path $PWD "sortie/Athena-Setup-$Version.exe"
+          $H = (Get-FileHash $Exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$Exe.sha256", "$H  Athena-Setup-$Version.exe`n")
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$Version"
+
+      - name: Ajouter l'installateur a la version
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETTE: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload $env:ETIQUETTE "sortie/Athena-Setup-$env:VERSION.exe" "sortie/Athena-Setup-$env:VERSION.exe.sha256" --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw "envoi de l'installateur : code $LASTEXITCODE" }
+
+      - name: Garder l'installateur d'essai
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Athena-Setup-essai
+          path: sortie/
+          retention-days: 7

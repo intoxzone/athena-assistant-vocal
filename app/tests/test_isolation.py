@@ -25,6 +25,6 @@ def test_configuration_par_defaut(engine):
 
 
 def test_fichiers_temporaires(engine, tmp_path):
-    import reminders, routines, history, usage
-    for chemin in (engine.PREFS_PATH, routines.PATH, reminders.REMINDERS_PATH, history.HISTORY_PATH, usage.USAGE_PATH):
+    import reminders, routines, history, usage, db
+    for chemin in (engine.PREFS_PATH, routines.PATH, reminders.REMINDERS_PATH, history.HISTORY_PATH, usage.USAGE_PATH, db.DB_PATH):
         assert str(chemin).startswith(str(tmp_path)), chemin

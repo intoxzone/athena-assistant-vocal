@@ -136,9 +136,6 @@ JOB_SITES = ["francetravail.fr", "indeed.fr", "indeed.com","hellowork.com", "job
              "jooble.org", "optioncarriere.com", "cadremploi.fr", "monster.fr", "emploi-territorial.fr"]   # recherche web des offres : sites d'emploi mis en premier
 MAIL_APP = "auto"                 # bouton sous un résumé de mails : auto, thunderbird, outlook, emclient, mailbird, web, aucun, ou chemin d'un .exe
 THUNDERBIRD_EXE = ""              # chemin de thunderbird.exe ("" = recherche automatique)
-# --- Routine du matin ([routine] dans config.toml) ---
-ROUTINE_PHRASES = ["routine du matin", "routine matinale", "lance la routine"]      # phrases qui la déclenchent (comparées sans accent)
-ROUTINE_PARTS = ["meteo", "agenda", "mails", "emploi", "politique", "monde"]        # parties, dans l'ordre (retire-en pour les sauter)
 AGENDA_EXCLUDE = []               # agendas Google à ignorer, par nom (ex. ["Jours fériés en France"]) ; vide = tous ceux du compte
 AGENDA_TIMEOUT = 15.0             # secondes max pour joindre Google Agenda
 AGENDA_MAX = 80                   # événements listés au maximum à l'écran
@@ -156,9 +153,8 @@ VEILLE_PUBLISHERS = list(veille.PUBLISHERS)             # éditeurs suivis sur H
 VEILLE_SOURCES = list(veille.ARTICLE_SOURCES)           # flux d'articles en français : "Nom=adresse du flux"
 VEILLE_QWEN_MIN = 3.6             # surveillance spéciale : génération Qwen minimale...
 VEILLE_QWEN_MAX = 10.0            # ... et taille maximale (milliards de paramètres) d'un « petit Qwen récent »
+# --- Routines ([routine] dans config.toml : réglages communs à toutes les routines ; les routines elles-mêmes sont dans la base athena.db) ---
 ROUTINE_LAT, ROUTINE_LON = 48.8566, 2.3522                                          # Paris par défaut (service météo Open-Meteo) : mets les tiennes dans config.toml
-ROUTINE_QUERY_POLITICS = "actualité politique France aujourd'hui"
-ROUTINE_QUERY_WORLD = "actualité internationale monde aujourd'hui"
 ROUTINE_NEWS_SENTENCES = 4                                                          # phrases maximum par résumé d'actualité (à l'écran)
 ROUTINE_TIMEOUT = 10.0                                                              # secondes max pour joindre la météo / la recherche
 ROUTINE_GAP = 2.5                                                                   # oral : silence (s) entre deux parties, où « stop » est entendu
@@ -205,19 +201,11 @@ def normalize_text(text):
 
 
 def get_secret(name, default=None):
-    """Valeur d'une variable d'environnement (mot de passe, clé...). Si le processus ne la voit pas (Athena lancée depuis un raccourci
-    ou l'Explorateur, dont l'environnement date de l'ouverture de session Windows), on la relit dans le registre de Windows :
-    les variables « utilisateur » créées avec `setx` y sont enregistrées. Rien n'est affiché ni copié ailleurs."""
-    value = os.environ.get(name)
-    if value: return value
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            value, kind = winreg.QueryValueEx(key, name)
-        if kind == winreg.REG_EXPAND_SZ: value = os.path.expandvars(value)
-        return value if isinstance(value, str) and value else default
-    except (ImportError, OSError):
-        return default
+    """Clé ou mot de passe : d'abord ceux enregistrés dans Athena (réglages > Clés et services, chiffrés dans athena.db),
+    sinon la variable d'environnement (relue dans le registre de Windows si le processus ne la voit pas : Athena lancée
+    depuis un raccourci ne reçoit pas toujours les variables créées avec `setx`). Rien n'est affiché ni copié ailleurs."""
+    import cles
+    return cles.get(name, default)
 
 
 # =====================================================================================
@@ -323,12 +311,8 @@ _CONFIG_MAP = [
     ("mails",  "delai",             "MAIL_TIMEOUT",       float, (3, 120)),
     ("mails",  "messagerie",        "MAIL_APP",           str,   None),
     ("mails",  "thunderbird_exe",   "THUNDERBIRD_EXE",    str,   None),
-    ("routine", "phrases",          "ROUTINE_PHRASES",    list,  None),
-    ("routine", "parties",          "ROUTINE_PARTS",      list,  None),
     ("routine", "latitude",         "ROUTINE_LAT",        float, (-90, 90)),
     ("routine", "longitude",        "ROUTINE_LON",        float, (-180, 180)),
-    ("routine", "recherche_politique", "ROUTINE_QUERY_POLITICS", str, None),
-    ("routine", "recherche_monde",  "ROUTINE_QUERY_WORLD", str,  None),
     ("routine", "phrases_actu",     "ROUTINE_NEWS_SENTENCES", int, (1, 10)),
     ("routine", "delai",            "ROUTINE_TIMEOUT",    float, (3, 60)),
     ("routine", "pause_stop",       "ROUTINE_GAP",        float, (0.5, 10)),
@@ -384,7 +368,10 @@ def _check(val, typ, bounds):
 
 
 # Réglages retirés d'Athena : encore présents dans d'anciens config.toml, ils sont ignorés SANS message (pas de « clé inconnue »)
-_OBSOLETE = {("emploi", "source"), ("emploi", "commune_insee")}        # API France Travail (fermée aux particuliers), retirée le 19/12/2026
+_OBSOLETE = {("emploi", "source"), ("emploi", "commune_insee"),       # API France Travail (fermée aux particuliers), retirée le 19/12/2026
+             ("routine", "phrases"), ("routine", "parties"),            # routine du matin en dur, retirée le 23/12/2026 : elle est
+             ("routine", "recherche_politique"), ("routine", "recherche_monde"),  # maintenant une routine d'exemple (base athena.db)
+             ("recherche", "langsearch")}                               # LangSearch, essayé puis retiré le 23/12/2026 (Tavily suffit)
 
 
 def _load_config():
@@ -453,25 +440,9 @@ def _load_config():
     comptes = (cfg.get("mails") or {}).get("comptes") or {}
     if isinstance(comptes, dict):
         for cid, c in comptes.items():
-            if not isinstance(c, dict):
-                print(f"[Config] [mails.comptes] {cid} : un bloc [mails.comptes.{cid}] est attendu. Ignoré.")
-                continue
-            acc, bad = {"port": 993, "securite": "ssl"}, False
-            for k, v in c.items():
-                typ = _MAIL_FIELDS.get(k)
-                problem = f"clé inconnue" if typ is None else _check(v, typ, None)
-                if problem:
-                    print(f"[Config] [mails.comptes.{cid}] {k} : {problem}. Boîte ignorée.")
-                    bad = True
-                else:
-                    acc[k] = v
-            missing = [k for k in ("nom", "serveur", "utilisateur", "mot_de_passe_env") if k not in acc]
-            if bad: continue
-            if missing:
-                print(f"[Config] [mails.comptes.{cid}] incomplet (il manque : {', '.join(missing)}) : boîte ignorée.")
-                continue
-            if acc["securite"] not in ("ssl", "starttls") or not re.fullmatch(r"[A-Za-z0-9_]+", acc["mot_de_passe_env"]):
-                print(f"[Config] [mails.comptes.{cid}] securite doit valoir \"ssl\" ou \"starttls\", et mot_de_passe_env un nom de variable (lettres, chiffres, _). Boîte ignorée.")
+            acc, problem = parse_mail_account(cid, c)
+            if problem:
+                print(f"[Config] {problem}")
                 continue
             MAIL_ACCOUNTS[str(cid)] = acc
             changed += 1
@@ -479,6 +450,44 @@ def _load_config():
 
 
 _MAIL_FIELDS = {"nom": str, "serveur": str, "port": int, "securite": str, "utilisateur": str, "mot_de_passe_env": str, "webmail": str}
+
+
+def parse_mail_account(cid, c):
+    """Un bloc [mails.comptes.N] → (boîte, None), ou (None, explication) s'il est invalide."""
+    if not isinstance(c, dict):
+        return None, f"[mails.comptes] {cid} : un bloc [mails.comptes.{cid}] est attendu. Ignoré."
+    acc = {"port": 993, "securite": "ssl"}
+    for k, v in c.items():
+        typ = _MAIL_FIELDS.get(k)
+        problem = "clé inconnue" if typ is None else _check(v, typ, None)
+        if problem: return None, f"[mails.comptes.{cid}] {k} : {problem}. Boîte ignorée."
+        acc[k] = v
+    missing = [k for k in ("nom", "serveur", "utilisateur", "mot_de_passe_env") if k not in acc]
+    if missing:
+        return None, f"[mails.comptes.{cid}] incomplet (il manque : {', '.join(missing)}) : boîte ignorée."
+    if acc["securite"] not in ("ssl", "starttls") or not re.fullmatch(r"[A-Za-z0-9_]+", acc["mot_de_passe_env"]):
+        return None, (f"[mails.comptes.{cid}] securite doit valoir \"ssl\" ou \"starttls\", et mot_de_passe_env un nom de variable "
+                      "(lettres, chiffres, _). Boîte ignorée.")
+    return acc, None
+
+
+def reload_mail_accounts():
+    """Relit les boîtes mail de config.toml (après un changement dans les réglages) : MAIL_ACCOUNTS est mis à jour sur place,
+    donc tout Athena voit les nouvelles boîtes sans redémarrer. Retourne False si config.toml est illisible (rien ne change)."""
+    try:
+        with open(CONFIG_PATH, "rb") as f: cfg = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    comptes = (cfg.get("mails") or {}).get("comptes") or {}
+    fresh = {}
+    if isinstance(comptes, dict):
+        for cid, c in comptes.items():
+            acc, problem = parse_mail_account(cid, c)
+            if acc: fresh[str(cid)] = acc
+    MAIL_ACCOUNTS.clear(); MAIL_ACCOUNTS.update(fresh)
+    return True
+
+
 _load_config()
 
 # Mise en forme après lecture : les listes de mots sont comparées sans accent ni majuscule, on le fait ici
@@ -488,7 +497,6 @@ WAKE_WORD = WAKE_WORD.lower().strip()
 SEARCH_KEYWORDS = tuple(_norm_words(SEARCH_KEYWORDS))
 FILLERS = set(_norm_words(FILLERS))
 HALLUCINATION_PHRASES = _norm_words(HALLUCINATION_PHRASES)
-ROUTINE_PHRASES = _norm_words(ROUTINE_PHRASES)
 agenda.TIMEOUT, agenda.MAX_EVENTS = AGENDA_TIMEOUT, AGENDA_MAX
 (veille.ACTIVE, veille.CHECK_AT_START, veille.DAYS, veille.ARTICLE_DAYS, veille.SIZE_OK_GB, veille.SIZE_LIMIT_GB, veille.MAX_MODELS, veille.MAX_ARTICLES,
  veille.TIMEOUT, veille.HIDE_TOO_BIG, veille.PUBLISHERS, veille.ARTICLE_SOURCES, veille.QWEN_MIN, veille.QWEN_MAX_PARAMS) = (
@@ -497,12 +505,6 @@ agenda.TIMEOUT, agenda.MAX_EVENTS = AGENDA_TIMEOUT, AGENDA_MAX
 if veille.SIZE_LIMIT_GB < veille.SIZE_OK_GB:
     print("[Config] veille.taille_limite_go est plus petite que taille_ok_go : elles sont alignées.")
     veille.SIZE_LIMIT_GB = veille.SIZE_OK_GB
-_ROUTINE_KNOWN_PARTS = ("meteo", "agenda", "mails", "emploi", "politique", "monde")
-_parts = _norm_words(ROUTINE_PARTS)
-for _p in _parts:
-    if _p not in _ROUTINE_KNOWN_PARTS:
-        print(f"[Config] routine.parties : « {_p} » inconnu (choix : {', '.join(_ROUTINE_KNOWN_PARTS)}). Ignoré.")
-ROUTINE_PARTS = [p for p in _parts if p in _ROUTINE_KNOWN_PARTS]
 
 
 if VAD_SILENCE_PROB >= VAD_SPEECH_PROB:               # le seuil de silence doit rester sous le seuil de parole

@@ -46,10 +46,10 @@
   <b>Sommaire</b>
   <ol>
     <li><a href="#cle">C'est quoi, une clé API ?</a></li>
-    <li><a href="#simple">La méthode la plus simple : Configurer.bat</a></li>
-    <li><a href="#main">Ajouter une clé à la main</a></li>
+    <li><a href="#simple">La méthode la plus simple : dans Athena</a></li>
+    <li><a href="#main">Les anciennes méthodes : Configurer.bat ou setx</a></li>
     <li><a href="#services">Quelle clé pour quelle fonction ?</a></li>
-    <li><a href="#brave">Brave (recherche web)</a> · <a href="#tavily">Tavily</a> · <a href="#jooble">Jooble (offres d'emploi)</a></li>
+    <li><a href="#tavily">Tavily (recherche web, conseillé)</a> · <a href="#jooble">Jooble (offres d'emploi)</a> · <a href="#brave">Brave</a></li>
     <li><a href="#mails">Mails</a> · <a href="#agenda">Agenda Google</a> · <a href="#avance">Pour les avancés</a></li>
     <li><a href="#verifier">Vérifier que tout marche</a></li>
     <li><a href="#faq">Questions fréquentes</a></li>
@@ -58,8 +58,8 @@
 </div>
 
 <h2 id="cle">1. C'est quoi, une clé API ?</h2>
-<p>Une <b>clé API</b> est une sorte de mot de passe qu'un service en ligne (Brave, Tavily, Jooble…) te donne pour qu'un programme, ici Athena, puisse l'utiliser en ton nom. Elle ressemble à une longue suite de lettres et de chiffres.</p>
-<p>Athena ne range <b>jamais</b> tes clés ni tes mots de passe dans un fichier : ils vont dans les <b>variables d'environnement</b> de Windows, une petite mémoire de ton compte Windows où les programmes viennent les lire. Chaque variable a un nom, par exemple <code>ATHENA_BRAVE_KEY</code>, et une valeur, ta clé.</p>
+<p>Une <b>clé API</b> est une sorte de mot de passe qu'un service en ligne (Tavily, Jooble, Brave…) te donne pour qu'un programme, ici Athena, puisse l'utiliser en ton nom. Elle ressemble à une longue suite de lettres et de chiffres.</p>
+<p>Athena garde tes clés et tes mots de passe <b>chiffrés</b> sur ton PC, avec le coffre de Windows : seul ton compte Windows, sur ce PC, peut les relire. Une copie de ses fichiers ailleurs (clé USB, sauvegarde, autre compte) ne montre que des données illisibles. Ils ne servent qu'au service concerné et ne sont jamais écrits dans le journal.</p>
 <div class="note warn">
   <b>Règles de sécurité</b>
   <ul>
@@ -69,64 +69,58 @@
   </ul>
 </div>
 
-<h2 id="simple">2. La méthode la plus simple : Configurer.bat</h2>
-<p>Pour la recherche web (Brave, Tavily, SearXNG) et les offres d'emploi (Jooble), tu n'as rien à taper toi-même :</p>
+<h2 id="simple">2. La méthode la plus simple : dans Athena</h2>
 <ol>
   <li>Crée ta clé sur le site du service (voir la <a href="#services">partie 4</a>) et copie-la (<kbd>Ctrl</kbd>+<kbd>C</kbd>).</li>
-  <li>Ferme Athena.</li>
-  <li>Dans le dossier d'Athena, double-clique sur <b><code>Configurer.bat</code></b>.</li>
-  <li>Quand il demande la clé du service, colle-la avec <kbd>Ctrl</kbd>+<kbd>V</kbd> (elle s'affiche en étoiles), puis <kbd>Entrée</kbd>. Il la vérifie tout de suite.</li>
-  <li>Pour un service que tu n'utilises pas : appuie juste sur <kbd>Entrée</kbd> pour passer.</li>
+  <li>Dans Athena, clique sur <b>⚙</b> (en haut à droite), puis sur l'onglet <b>« Clés et services »</b>.</li>
+  <li>Dans la carte du service, colle la clé dans le champ (<kbd>Ctrl</kbd>+<kbd>V</kbd>, elle s'affiche en points), puis clique sur <b>« Enregistrer et tester »</b>.</li>
+  <li>Athena l'essaie tout de suite : « Clé acceptée » en vert, c'est fini. Elle sert dès ta question suivante, <b>sans relancer Athena</b>. Une clé refusée n'est pas enregistrée.</li>
+</ol>
+<p>Le même onglet sert aussi pour tes <a href="#mails">boîtes mail</a>, ton <a href="#agenda">agenda Google</a> et, pour les avancés, un <a href="#avance">serveur SearXNG</a>. Chaque carte a un bouton <b>« Créer une clé »</b> (il ouvre le site du service) et un bouton <b>« Supprimer la clé »</b>. Au tout premier lancement, l'accueil d'Athena te propose déjà de coller une clé Tavily.</p>
+<div class="note ok">Une carte affiche « ●●●● 8f2a » : ce sont les 4 derniers caractères de ta clé, pour la reconnaître. La clé entière n'est jamais montrée.</div>
+
+<h2 id="main">3. Les anciennes méthodes : Configurer.bat ou setx</h2>
+<p>Elles marchent toujours. Une clé créée avant avec <code>Configurer.bat</code> ou <code>setx</code> est lue par Athena ; une clé enregistrée dans l'onglet « Clés et services » passe avant elle.</p>
+<details><summary>Avec Configurer.bat (dans une fenêtre noire)</summary>
+<ol>
+  <li>Ferme Athena, puis double-clique sur <b><code>Configurer.bat</code></b> dans le dossier d'Athena.</li>
+  <li>Quand il demande la clé d'un service, colle-la avec <kbd>Ctrl</kbd>+<kbd>V</kbd> (elle s'affiche en étoiles), puis <kbd>Entrée</kbd>. <kbd>Entrée</kbd> seule passe un service.</li>
   <li>Relance Athena.</li>
 </ol>
-<div class="note ok"><code>Configurer.bat</code> se relance autant de fois que tu veux : <kbd>Entrée</kbd> garde toujours ce qui est déjà réglé.</div>
-
-<h2 id="main">3. Ajouter une clé à la main</h2>
-<p>Pour les mots de passe des mails, l'agenda Google, ou si tu préfères le faire toi-même :</p>
+</details>
+<details><summary>À la main, avec setx</summary>
 <ol>
   <li>Fais un clic droit sur le bouton <b>Démarrer</b> de Windows, puis choisis <b>Terminal</b> (ou <b>Windows PowerShell</b>).</li>
   <li>Tape la commande ci-dessous en remplaçant le nom de la variable et la valeur (garde les guillemets), puis <kbd>Entrée</kbd> :
-<pre><code>setx ATHENA_BRAVE_KEY "colle-ta-clé-ici"</code></pre>
-    Windows répond « OPÉRATION RÉUSSIE ».</li>
-  <li><b>Ferme complètement Athena et relance-la</b> : une variable ajoutée n'est lue qu'au lancement.</li>
+<pre><code>setx ATHENA_TAVILY_KEY "colle-ta-clé-ici"</code></pre></li>
+  <li>Ferme complètement Athena et relance-la.</li>
 </ol>
-<p>Pour <b>remplacer</b> une clé : refais la même commande avec la nouvelle valeur. Pour la <b>supprimer</b> :</p>
-<pre><code>[Environment]::SetEnvironmentVariable("ATHENA_BRAVE_KEY", $null, "User")</code></pre>
-<div class="note">Une valeur qui contient un guillemet <code>"</code> ne passe pas avec <code>setx</code> : dans ce cas, utilise <code>Configurer.bat</code> ou change le mot de passe.</div>
+<p>Pour la <b>supprimer</b> :</p>
+<pre><code>[Environment]::SetEnvironmentVariable("ATHENA_TAVILY_KEY", $null, "User")</code></pre>
+</details>
 
 <h2 id="services">4. Quelle clé pour quelle fonction ?</h2>
 <table>
-  <tr><th>Fonction d'Athena</th><th>Service</th><th>Prix</th><th>Variable</th></tr>
-  <tr><td>Recherche web (actualité, sources)</td><td><a href="#brave">Brave</a></td><td>≈ 1 000 recherches gratuites / mois, carte bancaire demandée</td><td><code>ATHENA_BRAVE_KEY</code></td></tr>
-  <tr><td>Recherche web (complément ou secours)</td><td><a href="#tavily">Tavily</a></td><td>1 000 recherches gratuites / mois, sans carte</td><td><code>ATHENA_TAVILY_KEY</code></td></tr>
+  <tr><th>Fonction d'Athena</th><th>Service</th><th>Prix</th><th>Ancienne variable (setx)</th></tr>
+  <tr><td>Recherche web (actualité, sources) : <b>conseillé</b></td><td><a href="#tavily">Tavily</a></td><td>1 000 recherches gratuites / mois, <b>sans carte bancaire</b></td><td><code>ATHENA_TAVILY_KEY</code></td></tr>
   <tr><td>Offres d'emploi</td><td><a href="#jooble">Jooble</a></td><td>gratuit, 100 recherches / jour</td><td><code>ATHENA_JOOBLE_KEY</code></td></tr>
   <tr><td>Résumé de tes mails</td><td><a href="#mails">ta boîte mail</a></td><td>gratuit</td><td><code>ATHENA_MAIL_1_PASSWORD</code>…</td></tr>
   <tr><td>Agenda (« j'ai quoi demain ? »)</td><td><a href="#agenda">Google Agenda</a></td><td>gratuit</td><td><code>ATHENA_GOOGLE_CLIENT_ID</code> et <code>…_SECRET</code></td></tr>
+  <tr><td>Recherche web en plus (facultatif)</td><td><a href="#brave">Brave</a></td><td>≈ 1 000 recherches gratuites / mois, carte bancaire demandée</td><td><code>ATHENA_BRAVE_KEY</code></td></tr>
 </table>
-<p>Sans aucune clé, Athena répond quand même à tes questions, fait la météo, les calculs, les rappels et lit tes documents. Une seule clé de recherche (Brave <b>ou</b> Tavily) suffit pour commencer ; <b>Tavily est la plus simple</b> (pas de carte bancaire).</p>
+<p>Sans aucune clé, Athena répond quand même à tes questions, fait la météo, les calculs, les rappels et lit tes documents. Pour la recherche web, <b>une clé Tavily suffit</b> : c'est la plus simple (un compte, pas de carte bancaire, deux minutes). Brave et SearXNG ne servent qu'à ceux qui veulent plus de résultats.</p>
 <p class="sub">Les sites des services changent parfois le nom de leurs menus : si un bouton n'est pas exactement à la place indiquée, cherche un mot proche (« API Keys », « Clés », « Dashboard »).</p>
 
 <div class="card">
-<h3 id="brave">Brave Search <span class="tag opt">facultatif</span></h3>
-<ol>
-  <li>Va sur <a href="https://api-dashboard.search.brave.com">api-dashboard.search.brave.com</a> et crée un compte (adresse mail à confirmer).</li>
-  <li>Choisis l'abonnement <b>« Search »</b> : il inclut des crédits gratuits chaque mois (environ 1 000 recherches). Brave demande une <b>carte bancaire</b> même pour la partie gratuite : vérifie qu'aucun rechargement automatique n'est activé.</li>
-  <li>Ouvre <b>« API Keys »</b>, puis <b>« Add API Key »</b>, et copie la clé.</li>
-  <li>Ajoute-la avec <code>Configurer.bat</code>, ou à la main dans <code>ATHENA_BRAVE_KEY</code>.</li>
-</ol>
-<div class="note warn">Prends bien une clé dans <b>« API Keys »</b>, pas dans « Admin keys » : une clé d'administration ne sait pas faire de recherche (voir <a href="#avance">Pour les avancés</a>).</div>
-<p>Dans Athena, l'encart <b>Brave</b> en haut de la fenêtre compte tes recherches du mois. Il devient orange près de la limite, puis Athena arrête d'utiliser Brave pour ne rien te faire payer.</p>
-</div>
-
-<div class="card">
-<h3 id="tavily">Tavily <span class="tag free">le plus simple</span></h3>
+<h3 id="tavily">Tavily <span class="tag free">conseillé, le plus simple</span></h3>
 <ol>
   <li>Va sur <a href="https://app.tavily.com">app.tavily.com</a> et crée un compte (pas de carte bancaire).</li>
   <li>Ta clé s'affiche sur la page d'accueil de ton compte : copie-la.</li>
-  <li>Ajoute-la avec <code>Configurer.bat</code>, ou à la main dans <code>ATHENA_TAVILY_KEY</code>.</li>
+  <li>Colle-la dans Athena : ⚙ &gt; <b>Clés et services</b> &gt; carte <b>Tavily</b> &gt; « Enregistrer et tester » (l'essai est gratuit).</li>
 </ol>
-<p>1 000 crédits par mois : 1 recherche d'Athena = 1 crédit. L'encart <b>Tavily</b> en haut de la fenêtre les compte.</p>
+<p>1 000 crédits par mois : 1 recherche d'Athena = 1 crédit, largement assez pour un usage personnel. L'encart <b>Tavily</b> en haut de la fenêtre les compte, et Athena s'arrête d'elle-même un peu avant la limite. C'est aussi la clé que demande l'accueil d'Athena au premier lancement.</p>
 </div>
+
 
 <div class="card">
 <h3 id="jooble">Jooble, pour les offres d'emploi <span class="tag opt">facultatif</span></h3>
@@ -134,41 +128,46 @@
   <li>Va sur <a href="https://fr.jooble.org/api/about">fr.jooble.org/api/about</a> (le site <b>français</b> : une clé ne vaut que pour son pays).</li>
   <li>Remplis le formulaire de demande de clé : ton nom, ton adresse mail, un site web (si tu n'en as pas, tu peux indiquer l'adresse de la page GitHub d'Athena) et ta fonction (par exemple « utilisateur d'un assistant vocal personnel »).</li>
   <li>Copie la clé que Jooble te donne.</li>
-  <li>Ajoute-la avec <code>Configurer.bat</code> (vérifier la clé coûte 1 recherche du jour), ou à la main dans <code>ATHENA_JOOBLE_KEY</code>.</li>
+  <li>Colle-la dans Athena : ⚙ &gt; <b>Clés et services</b> &gt; carte <b>Jooble</b> &gt; « Enregistrer et tester » (l'essai coûte 1 recherche du jour).</li>
 </ol>
 <p>Essaie ensuite : « cherche des offres d'emploi de cariste ». Les cartes portent la mention « via Jooble ». Sans clé, ou au-delà de 100 recherches dans la journée, Athena cherche les offres sur le web à la place.</p>
 </div>
 
 <div class="card">
-<h3 id="mails">Mails <span class="tag opt">facultatif</span></h3>
-<p>Athena lit tes mails <b>non lus</b> en lecture seule : elle ne peut ni envoyer, ni supprimer, ni marquer « lu ». Il faut deux choses par boîte :</p>
+<h3 id="brave">Brave Search <span class="tag opt">facultatif, carte bancaire demandée</span></h3>
+<p>Seulement si tu veux une 2e source de résultats en plus de Tavily : Brave demande une carte bancaire, même pour sa partie gratuite.</p>
 <ol>
-  <li><b>Déclarer la boîte</b> dans <code>config.toml</code> (dans le dossier <code>app</code> : clic droit &gt; Ouvrir avec &gt; Bloc-notes). Recopie un des exemples de la section <code>[mails]</code> et enlève les <code>#</code> au début des lignes :
-<pre><code>[mails.comptes.1]
-nom              = "Gmail"
-serveur          = "imap.gmail.com"
-port             = 993
-securite         = "ssl"
-utilisateur      = "ton.adresse@gmail.com"
-mot_de_passe_env = "ATHENA_MAIL_1_PASSWORD"</code></pre>
-    La ligne <code>mot_de_passe_env</code> contient le <b>nom</b> de la variable, jamais le mot de passe lui-même.</li>
-  <li><b>Mettre le mot de passe</b> dans cette variable (<a href="#main">partie 3</a>) :
-<pre><code>setx ATHENA_MAIL_1_PASSWORD "le-mot-de-passe"</code></pre>
-    Une 2<sup>e</sup> boîte s'appelle <code>[mails.comptes.2]</code>, avec <code>ATHENA_MAIL_2_PASSWORD</code>, et ainsi de suite.</li>
+  <li>Va sur <a href="https://api-dashboard.search.brave.com">api-dashboard.search.brave.com</a> et crée un compte (adresse mail à confirmer).</li>
+  <li>Choisis l'abonnement <b>« Search »</b> : il inclut des crédits gratuits chaque mois (environ 1 000 recherches). Brave demande une <b>carte bancaire</b> même pour la partie gratuite : vérifie qu'aucun rechargement automatique n'est activé.</li>
+  <li>Ouvre <b>« API Keys »</b>, puis <b>« Add API Key »</b>, et copie la clé.</li>
+  <li>Colle-la dans Athena : ⚙ &gt; <b>Clés et services</b> &gt; carte <b>Brave Search</b> &gt; « Enregistrer et tester » (l'essai coûte 1 requête).</li>
 </ol>
+<div class="note warn">Prends bien une clé dans <b>« API Keys »</b>, pas dans « Admin keys » : une clé d'administration ne sait pas faire de recherche (voir <a href="#avance">Pour les avancés</a>).</div>
+<p>Dans Athena, l'encart <b>Brave</b> en haut de la fenêtre compte tes recherches du mois. Il devient orange près de la limite, puis Athena arrête d'utiliser Brave pour ne rien te faire payer.</p>
+</div>
+
+<div class="card">
+<h3 id="mails">Mails <span class="tag opt">facultatif</span></h3>
+<p>Athena lit tes mails <b>non lus</b> en lecture seule : elle ne peut ni envoyer, ni supprimer, ni marquer « lu ».</p>
+<ol>
+  <li>Dans Athena : ⚙ &gt; <b>Clés et services</b> &gt; partie <b>Boîtes mail</b> &gt; <b>« Ajouter une boîte »</b>.</li>
+  <li>Choisis ton fournisseur (Gmail, Proton, OVH ou « Autre fournisseur ») : le serveur se remplit tout seul.</li>
+  <li>Tape ton adresse et le mot de passe (voir ci-dessous pour Gmail et Proton), puis <b>« Enregistrer et tester »</b>. Athena se connecte en lecture seule pour vérifier ; une boîte refusée n'est pas enregistrée.</li>
+</ol>
+<p>Le crayon d'une boîte la modifie (laisse le mot de passe vide pour garder l'actuel), « Retirer » la supprime. Une boîte déclarée avant à la main dans <code>config.toml</code> apparaît aussi dans la liste.</p>
 <details><summary>Gmail : un « mot de passe d'application »</summary>
   <p>Gmail refuse ton mot de passe habituel. Il faut :</p>
   <ol>
     <li>activer la <b>validation en 2 étapes</b> de ton compte Google (Compte Google &gt; Sécurité) ;</li>
     <li>créer un <b>mot de passe d'application</b> : <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, donne-lui un nom (« Athena »), copie les 16 lettres affichées ;</li>
-    <li>mettre ces 16 lettres dans la variable (avec ou sans les espaces).</li>
+    <li>coller ces 16 lettres comme mot de passe de la boîte dans Athena (avec ou sans les espaces).</li>
   </ol>
 </details>
 <details><summary>Proton Mail : le logiciel « Proton Mail Bridge »</summary>
-  <p>Proton chiffre tes mails : Athena ne peut les lire qu'à travers le logiciel <b>Proton Mail Bridge</b>, installé et connecté sur ce PC. Le serveur est alors <code>127.0.0.1</code>, port <code>1143</code>, sécurité <code>"starttls"</code>, et le mot de passe est <b>celui que le Bridge affiche</b>, pas celui de ton compte Proton.</p>
+  <p>Proton chiffre tes mails : Athena ne peut les lire qu'à travers le logiciel <b>Proton Mail Bridge</b>, installé et connecté sur ce PC. Choisis « Proton (avec Proton Mail Bridge) » : le serveur <code>127.0.0.1</code>, le port <code>1143</code> et la sécurité STARTTLS se remplissent tout seuls. Le mot de passe est <b>celui que le Bridge affiche</b>, pas celui de ton compte Proton.</p>
 </details>
 <details><summary>Autre boîte (OVH, hébergeur, fournisseur d'accès…)</summary>
-  <p>Demande à ton hébergeur l'adresse de son serveur <b>IMAP</b> (chez OVH : <code>ssl0.ovh.net</code>, port 993, <code>"ssl"</code>). Le mot de passe est en général celui de la boîte.</p>
+  <p>Choisis « Autre fournisseur » et demande à ton hébergeur l'adresse de son serveur <b>IMAP</b> (port 993 et sécurité SSL la plupart du temps). Le mot de passe est en général celui de la boîte. OVH a sa propre entrée dans la liste.</p>
 </details>
 <p>Essaie : « résume mes mails ». Le résumé s'écrit à l'écran, il n'est jamais lu à voix haute.</p>
 </div>
@@ -181,47 +180,59 @@ mot_de_passe_env = "ATHENA_MAIL_1_PASSWORD"</code></pre>
   <li>Dans « API et services », active l'API <b>Google Calendar</b>.</li>
   <li>Configure l'<b>écran de consentement OAuth</b> (type « Externe », ton adresse comme utilisateur de test).</li>
   <li>Dans « Identifiants », crée un <b>ID client OAuth</b> de type <b>Application de bureau</b>. Google affiche un <b>ID client</b> et un <b>code secret</b>.</li>
-  <li>Mets-les dans les variables :
-<pre><code>setx ATHENA_GOOGLE_CLIENT_ID "l-id-client"
-setx ATHENA_GOOGLE_CLIENT_SECRET "le-code-secret"</code></pre></li>
-  <li>Dans le dossier <code>app</code>, double-clique sur <b><code>Connecter-agenda.bat</code></b> : ton navigateur s'ouvre, connecte-toi et accepte l'accès en lecture.</li>
+  <li>Colle-les dans Athena : ⚙ &gt; <b>Clés et services</b> &gt; partie <b>Agenda Google</b>, puis <b>« Enregistrer les clés »</b>.</li>
+  <li>Clique sur <b>« Connecter mon agenda Google »</b> : ton navigateur s'ouvre, connecte-toi et accepte l'accès en lecture. Si Google affiche « application non validée » : Paramètres avancés, puis continuer (c'est ta propre application).</li>
   <li><b>Important</b> : dans l'écran de consentement (rubrique « Audience »), passe l'application de « Test » à <b>« En production »</b>. Sinon Google coupe l'accès au bout de 7 jours.</li>
 </ol>
-<p>Essaie : « j'ai quoi de prévu demain ? ». Si un jour Athena écrit « Ton accès à l'agenda est à renouveler », clique sur le bouton qu'elle affiche.</p>
+<p>Essaie : « j'ai quoi de prévu demain ? ». Si un jour Athena écrit « Ton accès à l'agenda est à renouveler », clique sur le bouton qu'elle affiche : il ouvre le même onglet, où « Reconnecter mon agenda Google » suffit.</p>
 </div>
 
 <div class="card">
 <h3 id="avance">Pour les avancés <span class="tag opt">facultatif</span></h3>
 <details><summary>Le compteur officiel de Brave (clé d'administration)</summary>
-  <p>L'encart Brave compte les recherches d'Athena seulement. Pour voir le vrai chiffre de ton compte (avec tes autres usages), crée dans le tableau de bord Brave, rubrique <b>« Admin keys »</b>, une clé avec le seul droit <code>usage:read</code>, et mets-la dans <code>ATHENA_BRAVE_ADMIN_KEY</code>. Elle doit être créée <b>dans le même compte</b> que ta clé de recherche.</p>
+  <p>L'encart Brave compte les recherches d'Athena seulement. Pour voir le vrai chiffre de ton compte (avec tes autres usages), crée dans le tableau de bord Brave, rubrique <b>« Admin keys »</b>, une clé avec le seul droit <code>usage:read</code>, et colle-la dans la carte <b>« Brave : compteur officiel »</b> (partie « Avancé » de l'onglet Clés et services). Elle doit être créée <b>dans le même compte</b> que ta clé de recherche.</p>
 </details>
 <details><summary>Ton propre serveur SearXNG</summary>
-  <p>Si tu héberges un SearXNG (avec format JSON et authentification), <code>Configurer.bat</code> te demande son adresse, l'utilisateur et le mot de passe. À la main : <code>[recherche] url</code> et <code>utilisateur</code> dans <code>config.toml</code>, et le mot de passe dans <code>ATHENA_SEARX_PASSWORD</code>. Ne laisse jamais un SearXNG ouvert à tous : n'importe qui pourrait épuiser ton quota Brave.</p>
+  <p>Si tu héberges un SearXNG (avec format JSON et authentification), remplis sa carte dans la partie « Avancé » de l'onglet Clés et services : adresse, utilisateur, mot de passe, puis « Enregistrer et tester ». Ne laisse jamais un SearXNG ouvert à tous : n'importe qui pourrait épuiser ton quota Brave.</p>
 </details>
 </div>
 
 <h2 id="verifier">5. Vérifier que tout marche</h2>
 <ol>
   <li>Double-clique sur <b><code>Diagnostic.bat</code></b> (dans le dossier principal d'Athena). Le rapport s'ouvre dans le Bloc-notes.</li>
-  <li>Cherche la partie « Recherche web et services » : chaque clé doit être <b>définie</b>.</li>
+  <li>Cherche la partie « Recherche web et services » : chaque clé doit être <b>définie</b>. Dans Athena, l'onglet ⚙ &gt; Clés et services affiche aussi « ● Définie » sur chaque carte.</li>
   <li>Pose une question qui demande une recherche (« quelle est l'actualité aujourd'hui ? ») : des cartes « Sources » doivent apparaître sous la réponse.</li>
 </ol>
 
 <h2 id="faq">6. Questions fréquentes</h2>
 <details><summary>J'ai ajouté la clé, mais Athena dit qu'elle est absente</summary>
-  <p>Ferme complètement Athena (la croix en haut à droite) et relance-la. Si tu as utilisé <code>setx</code>, vérifie qu'il a répondu « OPÉRATION RÉUSSIE » et que le nom de la variable est exactement le bon (majuscules, tirets bas).</p>
+  <p>Une clé enregistrée dans l'onglet « Clés et services » sert tout de suite. Avec <code>setx</code> ou <code>Configurer.bat</code> : ferme complètement Athena (la croix en haut à droite) et relance-la. Si tu as utilisé <code>setx</code>, vérifie qu'il a répondu « OPÉRATION RÉUSSIE » et que le nom de la variable est exactement le bon (majuscules, tirets bas).</p>
 </details>
 <details><summary>La clé est « refusée »</summary>
   <p>Recopie-la entière, sans espace avant ni après. Vérifie que c'est la bonne sorte de clé (pour Brave : « API Keys », pas « Admin keys » ; pour Jooble : le site français). En dernier recours, crée une nouvelle clé sur le site du service.</p>
 </details>
 <details><summary>« Limite atteinte » ou « quota »</summary>
-  <p>Les offres gratuites ont une limite (par mois pour Brave et Tavily, par jour pour Jooble). Athena passe alors à un autre service si tu en as un, et tout revient au début du mois (ou le lendemain pour Jooble).</p>
+  <p>Les offres gratuites ont une limite (par mois pour Tavily et Brave, par jour pour Jooble). Athena passe alors à un autre service si tu en as un, et tout revient au début du mois (ou le lendemain pour Jooble).</p>
 </details>
 <details><summary>Est-ce que ça me coûtera de l'argent ?</summary>
   <p>Tavily et Jooble : non, il n'y a pas de carte bancaire. Brave : la partie gratuite suffit pour un usage personnel et Athena s'arrête d'elle-même près de la limite ; vérifie seulement qu'aucun rechargement automatique n'est activé dans ton compte Brave.</p>
 </details>
 <details><summary>Mes clés et mes mails partent-ils ailleurs ?</summary>
-  <p>Tes clés restent dans Windows et ne servent qu'à parler au service concerné. Le contenu de tes mails, de ton agenda et de tes documents ne va qu'au modèle qui tourne sur ton PC. Seules tes recherches web partent chez Brave, Tavily ou ton SearXNG.</p>
+  <p>Tes clés restent sur ton PC (chiffrées dans Athena, ou dans les variables de Windows) et ne servent qu'à parler au service concerné. Le contenu de tes mails, de ton agenda et de tes documents ne va qu'au modèle qui tourne sur ton PC. Seules tes recherches web partent chez Tavily, Brave ou ton SearXNG.</p>
+</details>
+<details><summary>Comment mettre Athena à jour ?</summary>
+  <p>Athena te prévient toute seule par une pastille orange <b>« Mise à jour »</b> en haut de la fenêtre (elle vérifie une fois par jour au plus). Clique dessus, ou ouvre <b>⚙ &gt; À propos</b>, puis :</p>
+  <ul>
+    <li>Installée avec <code>Athena-Setup.exe</code> : clique sur <b>« Installer la mise à jour »</b>, puis encore une fois pour confirmer. Athena télécharge la nouvelle version, vérifie qu'elle est intacte, se ferme, s'installe et se rouvre toute seule (une minute environ).</li>
+    <li>Installée avec le ZIP et <code>Installer.bat</code> : clique sur <b>« Télécharger l'installateur »</b>, lance-le et choisis <b>le même dossier</b> que ton Athena actuelle.</li>
+  </ul>
+  <p>Tes réglages, tes discussions, tes rappels, tes clés et tes modèles sont gardés : une mise à jour ne remplace que le programme.</p>
+</details>
+<details><summary>Windows affiche « Windows a protégé votre ordinateur »</summary>
+  <p>C'est normal pour un programme qui n'a pas de signature payante. Clique sur <b>Informations complémentaires</b>, vérifie que le nom du fichier est bien <code>Athena-Setup-…exe</code>, puis <b>Exécuter quand même</b>. Télécharge l'installateur uniquement depuis la page des versions du dépôt GitHub d'Athena (ou par le bouton de mise à jour d'Athena).</p>
+</details>
+<details><summary>Comment désinstaller Athena ?</summary>
+  <p>Ferme Athena, puis <b>Paramètres de Windows &gt; Applications &gt; Applications installées &gt; Athena &gt; Désinstaller</b>. Une fenêtre te demande ce qu'il faut supprimer en plus (tes données, tes anciennes clés de Windows, les modèles, Ollama, Python) : rien n'est coché au départ. Si tu as installé Athena avec le ZIP, double-clique plutôt sur <code>Desinstaller.bat</code>.</p>
 </details>
 <details><summary>Je suis bloqué</summary>
   <p>Lance <code>Diagnostic.bat</code>, puis ouvre un signalement sur GitHub en joignant le rapport : tout est expliqué dans la <a href="#issues">partie 7</a>. <b>Ne colle jamais de clé ni de mot de passe</b> dans le signalement.</p>
@@ -240,7 +251,7 @@ setx ATHENA_GOOGLE_CLIENT_SECRET "le-code-secret"</code></pre></li>
 <h3>Pas à pas</h3>
 <ol>
   <li><b>Crée un compte GitHub</b> si tu n'en as pas (gratuit) : bouton « Sign up » en haut à droite de <a href="https://github.com">github.com</a>. Il faut seulement une adresse mail.</li>
-  <li><b>Regarde d'abord si ta question existe déjà</b> : la page liste les signalements ouverts ; tape un mot dans la barre de recherche (par exemple « micro » ou « Brave »). Si quelqu'un a le même souci, ajoute un commentaire ou un pouce 👍 plutôt qu'un nouveau signalement.</li>
+  <li><b>Regarde d'abord si ta question existe déjà</b> : la page liste les signalements ouverts ; tape un mot dans la barre de recherche (par exemple « micro » ou « Tavily »). Si quelqu'un a le même souci, ajoute un commentaire ou un pouce 👍 plutôt qu'un nouveau signalement.</li>
   <li>Sinon, clique sur le bouton vert <b>« New issue »</b>, puis choisis le formulaire :
     <ul>
       <li><b>« Quelque chose ne marche pas »</b> : une installation bloquée, une erreur, Athena qui ne répond pas ou répond n'importe quoi ;</li>

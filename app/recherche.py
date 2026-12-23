@@ -88,7 +88,11 @@ def usage_info():
     with _official_lock:
         off = _official["used"] if (_official["month"] == month and isinstance(_official["used"], int)) else None
     used, source = (off, "brave") if (off is not None and off >= local) else (local, "athena")
-    return {"used": used, "limit": config.BRAVE_QUOTA, "month": month, "source": source, "warn": config.BRAVE_WARN, "block": config.BRAVE_BLOCK}
+    # active : Brave sert vraiment (clé de recherche Brave, ou déjà des requêtes comptées ce mois-ci, par exemple via SearXNG) ;
+    # sinon l'interface masque l'encart (une installation avec Tavily seul n'a rien à faire d'un « 0 / 1000 » Brave)
+    active = bool(used) or bool(config.get_secret(config.BRAVE_KEY_ENV))
+    return {"used": used, "limit": config.BRAVE_QUOTA, "month": month, "source": source, "warn": config.BRAVE_WARN, "block": config.BRAVE_BLOCK,
+            "active": active}
 
 
 def brave_level(used=None):
@@ -102,10 +106,15 @@ def brave_level(used=None):
 
 def searx_extra_params():
     """Paramètres à ajouter à CHAQUE recherche envoyée à SearXNG : vides en temps normal ; quand le quota Brave est presque atteint
-    (`BRAVE_BLOCK`), `engines` limite la recherche aux moteurs de `BRAVE_BLOCK_ENGINES` (sans Brave : aucune requête n'est consommée)."""
-    if brave_level() < 2: return {}
+    (`BRAVE_BLOCK`), `engines` limite la recherche aux moteurs de `BRAVE_BLOCK_ENGINES` (sans Brave : aucune requête n'est consommée).
+    `safesearch` = 2 (strict) : les moteurs écartent les contenus pour adultes (constaté le 23/12/2026 : un site
+    pornographique dans les sources d'une question sur la théorie des cordes, venu de Bing par SearXNG)."""
+    if brave_level() < 2: return dict(SEARX_SAFE)
     names = [str(n).strip() for n in config.BRAVE_BLOCK_ENGINES if str(n).strip() and str(n).strip() != config.BRAVE_QUOTA_ENGINE] or ["google cse"]
-    return {"engines": ",".join(names)}
+    return {**SEARX_SAFE, "engines": ",".join(names)}
+
+
+SEARX_SAFE = {"safesearch": 2}           # filtre des contenus pour adultes de SearXNG : 0 = aucun, 1 = modéré, 2 = strict
 
 
 # ------------------------------------------------------------------ Tavily : recherche web de secours
@@ -354,7 +363,7 @@ def _searx_mix_call(query, time_range=None, limit=8):
     names = [str(n).strip() for n in config.MIX_SEARX_ENGINES]
     names = [n for n in names if n and n != config.BRAVE_QUOTA_ENGINE] or ["google cse", "bing"]
     try:
-        r = requests.get(config.SEARX_URL, params={"q": query, "format": "json", "engines": ",".join(names), **({"time_range": time_range} if time_range else {})},
+        r = requests.get(config.SEARX_URL, params={"q": query, "format": "json", "engines": ",".join(names), **SEARX_SAFE, **({"time_range": time_range} if time_range else {})},
                          timeout=10, auth=(searx_user(), config.get_secret("ATHENA_SEARX_PASSWORD")))
         r.raise_for_status()
         data = r.json()
@@ -374,6 +383,52 @@ def _url_key(url):
     return re.sub(r"^https?://(www\.)?", "", str(url).strip(), flags=re.I).split("#")[0].rstrip("/").lower()
 
 
+# --- Résultats hors sujet (constat du 23/12/2026) : « Frank Drake est-il encore en activité ? » → carte « FRANK ORIGINAL - Pièces
+# d'usure pour la technique agricole » (Bing via SearXNG : le mot « Frank » seul suffisait). Un résultat doit parler du sujet.
+_GENERIC_WORDS = set("""le la les l un une des de du d au aux en dans sur pour par avec sans et ou a est sont il elle ils elles qui que quoi quel quelle
+quels quelles comment pourquoi quand combien ce cet cette ces son sa ses leur leurs mon ma mes ton ta tes se s y ne pas plus moins tres
+encore toujours actuellement aujourd hui maintenant derniers dernieres dernier derniere nouveaux nouvelles nouveau nouvelle recents recentes
+recent recente actualite actualites actu infos info recherche recherches avancees avancee travaux etudes etude decouvertes activite
+vivant vivante vie mort morte decede decedee devenu devient situation statut prix combien cout coute site
+resultat resultats score scores classement match matchs meteo temperature news explique parle""".split())
+
+
+def _subject_words(query):
+    """(noms propres, autres mots du sujet) d'une requête, normalisés. Nom propre = mot à majuscule qui n'est pas un mot courant."""
+    q = re.sub(r"\bsite:\S+|\(|\)|\bOR\b", " ", str(query))
+    proper, other = [], []
+    for w in re.findall(r"[^\W\d_][\w'’-]*", q):
+        for part in re.split(r"['’-]", w):
+            n = config.normalize_text(part).strip()
+            if len(n) < 2 or n in _GENERIC_WORDS: continue
+            (proper if part[:1].isupper() else other).append(n)
+    return list(dict.fromkeys(proper)), [w for w in dict.fromkeys(other) if len(w) >= 4]
+
+
+def _has_word(text, word):
+    """Mot présent dans le texte normalisé (début de mot : « corde » trouve « cordes »)."""
+    stem = word[:max(4, len(word) - 2)] if len(word) > 5 else word
+    return re.search(r"\b" + re.escape(stem), text) is not None
+
+
+def relevant_results(results, query):
+    """Écarte les résultats qui ne parlent pas du sujet de la requête : tous ses noms propres doivent y figurer (titre, extrait ou adresse),
+    sinon au moins 1 de ses autres mots (2 s'il y en a 3 ou plus). Rien n'est écarté si tout le serait (mieux vaut un résultat douteux
+    que plus rien). Retourne (résultats gardés, nombre écartés)."""
+    proper, other = _subject_words(query)
+    if not proper and not other: return list(results), 0
+    need = 0 if proper else (2 if len(other) >= 3 else 1)
+    kept = []
+    for r in results:
+        if not isinstance(r, dict): continue
+        text = " ".join(config.normalize_text(" ".join(str(r.get(k) or "") for k in ("title", "content", "url"))).split())
+        if proper and not all(_has_word(text, w) for w in proper): continue
+        if need and sum(_has_word(text, w) for w in other) < need: continue
+        kept.append(r)
+    if not kept: return list(results), 0
+    return kept, len(results) - len(kept)
+
+
 def interleave_results(lists):
     """Un résultat de chaque liste à tour de rôle, sans doublon : si une page a déjà été prise, la liste donne sa suivante. Liens http(s) seulement."""
     queues, seen, out = [list(x) for x in lists], set(), []
@@ -390,15 +445,15 @@ def interleave_results(lists):
 
 
 def mixed_data(query, periods=(None,), limit=8):
-    """Recherche mixte, sous la forme d'une réponse SearXNG : Brave, Tavily et SearXNG interrogés en même temps, résultats alternés (les 3 premiers
-    viennent donc des 3 fournisseurs). `periods` : périodes essayées dans l'ordre par chaque fournisseur tant qu'il ne trouve rien.
+    """Recherche mixte, sous la forme d'une réponse SearXNG : Tavily, Brave et SearXNG interrogés en même temps, résultats alternés dans cet ordre
+    (les 3 premiers viennent donc des 3 fournisseurs ; Tavily d'abord : c'est le fournisseur principal). `periods` : périodes essayées dans l'ordre par chaque fournisseur tant qu'il ne trouve rien.
     Un fournisseur non configuré est ignoré ; en panne, en pause ou trop lent (`MIX_TIMEOUT`), les autres complètent."""
     def tavily_call(q, tr, n):
         found, err = _tavily_call(q, tr, n)
         return found, "indisponible ou en erreur" if err else ""
     calls = []
-    if config.get_secret(config.BRAVE_KEY_ENV): calls.append(("Brave", _brave_call))
     if config.TAVILY_ACTIVE and config.get_secret(config.TAVILY_KEY_ENV): calls.append(("Tavily", tavily_call))
+    if config.get_secret(config.BRAVE_KEY_ENV): calls.append(("Brave", _brave_call))
     if searx_configured(): calls.append(("SearXNG", _searx_mix_call))
     answers = {}
     deadline = time.monotonic() + config.MIX_TIMEOUT

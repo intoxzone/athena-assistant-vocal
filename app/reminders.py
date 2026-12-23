@@ -3,7 +3,8 @@
 « quels sont mes rappels ? », « annule le minuteur ».
 
 - parse_reminder_request(texte) reconnaît la demande (ajout, liste, annulation) ; None si ce n'est pas une demande de rappel.
-- ReminderStore garde les rappels dans reminders.json (à côté du code, ignoré par Git : texte clair, personnel) et dit lesquels sont arrivés à échéance.
+- ReminderStore garde les rappels dans athena.db (table reminders, à côté du code, ignorée par Git : texte clair, personnel ; l'ancien
+  reminders.json est importé une fois) et dit lesquels sont arrivés à échéance.
   Le moteur d'Athena le consulte chaque seconde (voir AssistantEngine._reminder_loop).
 """
 import datetime
@@ -14,9 +15,11 @@ import threading
 import time
 import uuid
 
+import db
+
 from calcul import NUMW, strip_accents, _num_from_text as num_from_text
 
-REMINDERS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reminders.json")
+REMINDERS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reminders.json")   # ancien fichier : importé une fois dans athena.db
 MAX_REMINDERS = 50
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 _QTY = rf"(?:\d+(?:[.,]\d+)?|{NUMW})"
@@ -415,17 +418,26 @@ class ReminderStore:
         self.load()
 
     def load(self):
+        """Rappels de athena.db (table reminders). L'ancien reminders.json (self.path) est importé une fois, puis renommé en .json.migre."""
+        def convert(data):
+            if not isinstance(data, dict): raise TypeError("forme inattendue")
+            return [x for x in (self._clean(r) for r in data.get("reminders", [])) if x]
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            raw = data.get("reminders", []) if isinstance(data, dict) else []
-            self.items = [x for x in (self._clean(r) for r in raw) if x]
-        except FileNotFoundError:
+            db.migrate_json("reminders", self.path, convert, self._write)
+            with db._lock:
+                rows = db.connection().execute("SELECT id, kind, due, text, created FROM reminders ORDER BY created, id").fetchall()
+            self.items = [x for x in (self._clean({"id": a, "kind": b, "due": c, "text": d, "created": e}) for a, b, c, d, e in rows) if x]
+        except db.Error as e:
+            print(f"[Rappels] lecture impossible : {e}")
             self.items = []
-        except (OSError, ValueError):
-            try: os.replace(self.path, self.path + ".bad")
-            except OSError: pass
-            self.items = []
+
+    @staticmethod
+    def _write(items):
+        """Remplace tous les rappels de la base par cette liste (tout ou rien)."""
+        rows = [(i["id"], i["kind"], float(i["due"]), i["text"], float(i.get("created", 0))) for i in items]
+        with db.transaction() as c:
+            c.execute("DELETE FROM reminders")
+            c.executemany("INSERT OR REPLACE INTO reminders(id, kind, due, text, created) VALUES (?, ?, ?, ?, ?)", rows)
 
     @staticmethod
     def _clean(r):
@@ -437,12 +449,9 @@ class ReminderStore:
 
     def save(self):
         try:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "reminders": self.items}, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, self.path)
+            self._write(self.items)
             return True
-        except OSError as e:
+        except db.Error as e:
             print(f"[Rappels] enregistrement impossible : {e}")
             return False
 

@@ -17,8 +17,10 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 import requests
 
+import db
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-SEEN_PATH = os.path.join(HERE, "veille_vue.json")          # ce que tu as déjà vu (personnel, ignoré par Git)
+SEEN_PATH = os.path.join(HERE, "veille_vue.json")          # ancien fichier de ce que tu as déjà vu : importé une fois dans athena.db
 
 # ----------------------------------------------------------------------------- réglages (valeurs par défaut, voir config.toml)
 ACTIVE = True
@@ -311,19 +313,19 @@ def articles():
 
 # ----------------------------------------------------------------------------- mémoire de ce qui a été vu
 def load_seen():
+    """Ce que les News IA ont déjà montré (athena.db, espace « veille_vue »)."""
     try:
-        with open(SEEN_PATH, encoding="utf-8") as f: d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        db.migrate_kv("veille_vue", SEEN_PATH)
+        return db.get_ns("veille_vue")
+    except db.Error:
         return {}
 
 
 def save_seen(seen):
     try:
-        tmp = SEEN_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f: json.dump(seen, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, SEEN_PATH)
-    except OSError:
+        db.migrate_kv("veille_vue", SEEN_PATH)
+        db.replace_ns("veille_vue", seen)
+    except (db.Error, TypeError, ValueError):
         pass
 
 

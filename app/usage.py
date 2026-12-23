@@ -1,4 +1,4 @@
-"""Compteur mensuel des recherches faites par Athena avec l'API Brave (fichier usage.json, à côté du code, ignoré par Git).
+"""Compteur mensuel des recherches faites par Athena avec l'API Brave (dans athena.db, espace « usage » ; l'ancien usage.json est importé une fois).
 
 Le quota gratuit de Brave est MENSUEL (environ 1 000 recherches). Ce compteur ne voit que les recherches d'Athena : les autres usages de ton
 SearXNG (Open WebUI par exemple) ne sont pas comptés, donc le vrai total peut être plus élevé. Il repart de zéro au changement de mois civil
@@ -8,6 +8,8 @@ import datetime
 import json
 import os
 import threading
+
+import db
 
 ADMIN_USAGE_URL = "https://api.search.brave.com/admin/v1/usage"      # API d'administration de Brave : usage en LECTURE SEULE (clé « admin », droit usage:read)
 
@@ -73,15 +75,13 @@ class UsageStore:
 
     def load(self):
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            self.month = str(data.get("month", "")) if isinstance(data, dict) else ""
-            self.brave = max(0, int(data.get("brave", 0))) if isinstance(data, dict) else 0
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, TypeError):             # fichier abîmé : mis de côté, on repart de zéro
-            try: os.replace(self.path, self.path + ".bad")
-            except OSError: pass
+            db.migrate_kv("usage", self.path, lambda d: {"month": str(d.get("month", "")), "brave": max(0, int(d.get("brave", 0)))})
+            data = db.get_ns("usage")
+            self.month = str(data.get("month", ""))
+            self.brave = max(0, int(data.get("brave", 0)))
+        except (db.Error, ValueError, TypeError) as e:          # valeur abîmée : on repart de zéro
+            if isinstance(e, db.Error): print(f"[Quota] lecture impossible : {e}")
+            self.month, self.brave = "", 0
         self._rollover()
 
     def _rollover(self):
@@ -90,12 +90,9 @@ class UsageStore:
 
     def save(self):
         try:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "month": self.month, "brave": self.brave}, f)
-            os.replace(tmp, self.path)
+            db.replace_ns("usage", {"month": self.month, "brave": self.brave})
             return True
-        except OSError as e:
+        except db.Error as e:
             print(f"[Quota] enregistrement impossible : {e}")
             return False
 

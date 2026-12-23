@@ -11,10 +11,10 @@ Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Modèle](https://img.shields.io/badge/mod%C3%A8le-Qwen%203.5%20via%20Ollama-F55A0D)
 ![Local](https://img.shields.io/badge/IA-100%20%25%20locale-2ea44f)
-![Version](https://img.shields.io/badge/version-0.12.1%20b%C3%AAta-F55A0D)
-![Licence](https://img.shields.io/badge/licence-MIT-lightgrey)
+![Version](https://img.shields.io/badge/version-0.13.0%20b%C3%AAta-F55A0D)
+![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)
 
-[Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
+[Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Mises à jour](#-mises-à-jour) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
 
 </div>
 
@@ -51,14 +51,14 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 <tr>
 <td width="50%" valign="top">
 
-**⚙ Réglages** — micro et sortie audio, accès aux routines, **ta ville** (recherche par nom, homonymes distingués), **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), ouverture en plein écran, affichage des compteurs. Le reste se règle dans `config.toml`.
+**⚙ Réglages** — une fenêtre à onglets (Audio, Lieu, Modèle, **Clés et services**, Routines, Affichage) : **tes clés d'API (Tavily, Brave, Jooble), tes boîtes mail, ton agenda Google et ton SearXNG**, chacun essayé avant d'être enregistré, chiffrés sur ton PC et utilisables tout de suite, sans relancer Athena ; micro et sortie audio (**test de la sortie, test du micro avec une barre de niveau, curseur de volume du micro**, et « s’enregistrer et s’écouter » : 4 secondes gardées en mémoire puis oubliées), liste des routines à lancer ou modifier, **ta ville** (recherche par nom, homonymes distingués), **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), affichage des compteurs. Le reste se règle dans `config.toml`.
 
 ![Le panneau des réglages](docs/captures/Athena2.png)
 
 </td>
 <td width="50%" valign="top">
 
-**❓ Aides** — le bouton en bas à droite ouvre une page pas à pas, lisible sans Internet : créer ses clés API (Brave, Tavily, Jooble), ajouter ses mails et son agenda Google, vérifier son installation, demander de l'aide sur GitHub ou Discord.
+**❓ Aides** — le bouton en bas à droite ouvre une page pas à pas, lisible sans Internet : créer ses clés API (Tavily, Jooble, Brave), ajouter ses mails et son agenda Google, vérifier son installation, demander de l'aide sur GitHub ou Discord.
 
 ![La page d'aide](docs/captures/Athena5.png)
 
@@ -76,8 +76,8 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 ### 🔎 Chercher et lire
 
-- 🌐 **Recherche web avec sources** — par l'API de [Brave](https://brave.com/search/api/) en direct, ou ta propre instance [SearXNG](https://docs.searxng.org). Chaque source indique le moteur qui l'a trouvée. En mode `mixte`, Brave, [Tavily](https://tavily.com) et SearXNG sont interrogés ensemble et les sources alternent. Tavily (facultatif, quota gratuit) prend aussi le relais quand Brave est en pause ou en panne.
-- 📊 **Quotas sous contrôle** — les encarts « Brave » et « Tavily » affichent la consommation du mois : orange vers 900, rouge quand Athena met ce fournisseur en pause, un peu avant la limite, et continue avec les autres.
+- 🌐 **Recherche web avec sources** — avec une simple clé [Tavily](https://tavily.com) : gratuite, **sans carte bancaire**, 1 000 recherches par mois, créée en deux minutes. Chaque source indique le moteur qui l'a trouvée. Si tu veux plus : l'API de [Brave](https://brave.com/search/api/) (carte bancaire demandée, même pour la partie gratuite) ou ta propre instance [SearXNG](https://docs.searxng.org) ; en mode `mixte`, tous ceux que tu as sont interrogés ensemble, les sources alternent et chacun prend le relais quand un autre est en pause ou en panne.
+- 📊 **Quotas sous contrôle** — les encarts « Tavily » et « Brave » affichent la consommation du mois : orange vers 900, rouge quand Athena met ce fournisseur en pause, un peu avant la limite, et continue avec les autres.
 - 📄 **Lecture d'une page web** — colle un lien ou clique sur « Lire » sous une source.
 - 📚 **Lecture automatique des sources** — après une recherche, « résume tout » ou « lis les 2 premiers articles ».
 - 📎 **Documents joints** — PDF, Word, Excel, PowerPoint, OpenDocument, texte. **Glisse le fichier dans la fenêtre**, clique sur le trombone ou colle-le (Ctrl+V), puis « résume le document », « résume la page 3 » ou « quel est le budget ? ». Athena cite la page, et le contenu reste sur ton PC. Les PDF scannés (images) ne sont pas lus.
@@ -86,7 +86,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 ### 🗓 Au quotidien
 
-- 🔁 **Routines** — « routine du matin » enchaîne météo, agenda, mails, offres d'emploi et actualités. Crée les tiennes dans **Mes routines** : phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long.
+- 🔁 **Routines** — une phrase enchaîne météo, agenda, mails, rappels, offres d'emploi, actualités ou News IA. Une routine d'exemple, « routine du matin », est fournie : modifie-la, supprime-la ou crée les tiennes dans **Mes routines** (phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long).
 - ⏰ **Minuteurs, rappels et réveils** — « minuteur de 10 minutes », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 ». Le menu « Rappels » permet de les modifier ou de les supprimer.
 - 🌦 **Météo** — « va-t-il pleuvoir ce week-end ? », puis « et demain ? », « et les 3 prochains jours ? », « et à Bordeaux ? » ([Open-Meteo](https://open-meteo.com)). Carte avec une icône selon le temps. Réponse écrite par le code : pas d'invention.
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
@@ -96,7 +96,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 - 🤖 **News IA** — les nouveaux modèles qui tiennent sur ta carte graphique, et des articles en français.
 
 > [!NOTE]
-> **Sans aucune clé**, Athena sait déjà discuter, à l'écrit comme à l'oral, gérer minuteurs et rappels, donner la météo, calculer, convertir, répondre sur tes documents et faire des exposés d'après Wikipédia. **La recherche web, les actualités et les offres d'emploi** demandent une clé (Tavily est gratuit sans carte bancaire), **les mails** ton mot de passe, **l'agenda** des identifiants Google. Le bouton « Aides » explique tout pas à pas.
+> **Sans aucune clé**, Athena sait déjà discuter, à l'écrit comme à l'oral, gérer minuteurs et rappels, donner la météo, calculer, convertir, répondre sur tes documents et faire des exposés d'après Wikipédia. **La recherche web, les actualités et les offres d'emploi** demandent une clé : **prends Tavily**, gratuite et sans carte bancaire (le bouton « Aides » et l'accueil d'Athena te guident), **les mails** ton mot de passe, **l'agenda** des identifiants Google. Le bouton « Aides » explique tout pas à pas.
 
 > [!TIP]
 > **Pourquoi c'est le code qui déclenche les outils, et pas le modèle ?** Un petit modèle local appelle mal les outils. Et un texte piégé dans un mail ou une page web ne peut pas lui donner d'ordres.
@@ -138,29 +138,37 @@ flowchart LR
 - Testé sur Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT 8 Go, et sur une RX 580 8 Go avec `qwen3.5:4b`.
 - Sur une carte de 8 Go, la mémoire graphique est la ressource critique : Whisper tourne donc volontairement sur le processeur, pour la laisser au modèle.
 - `qwen3.5:4b` est plus rapide, mais il se trompe plus souvent, surtout en résumant les mails.
-- Pour changer de modèle : **⚙ Réglages > Changer de modèle**. Athena télécharge celui qui manque (barre de progression), puis passe de l'un à l'autre en quelques secondes, sans perdre ta discussion. Pratique pour passer au `qwen3.5:4b` pendant un jeu ou un enregistrement, qui prennent eux aussi de la mémoire graphique.
+- Pour changer de modèle : **⚙ Réglages > onglet Modèle**. Athena télécharge celui qui manque (barre de progression), puis passe de l'un à l'autre en quelques secondes, sans perdre ta discussion. Pratique pour passer au `qwen3.5:4b` pendant un jeu ou un enregistrement, qui prennent eux aussi de la mémoire graphique.
 
 > [!WARNING]
 > **Les jeux et les logiciels d'enregistrement** (OBS, par exemple) utilisent aussi la mémoire graphique. S'ils sont ouverts en même temps, Athena peut répondre plus lentement.
 
 ## 🚀 Installation
 
-**1.** Télécharge Athena : bouton **Code › Download ZIP**, puis clic droit sur le ZIP et « Extraire tout ». Prévois une dizaine de Go.
+**1.** Télécharge **`Athena-Setup-<version>.exe`** sur la page des [versions](https://github.com/intoxzone/athena-assistant-vocal/releases) (la plus récente est en haut, dans « Assets »). Prévois une dizaine de Go d'espace libre.
 
-**2.** Double-clique sur **`Installer.bat`**. Il installe ce qui manque (Python 3.12, Ollama, Visual C++), télécharge les modèles, te laisse choisir le modèle de langage, puis pose quelques questions : recherche web, micro et sortie audio, messagerie.
+**2.** Double-clique dessus. Windows affiche peut-être « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires**, puis **Exécuter quand même** (l'installateur n'a pas de signature payante, d'où cet avertissement). Choisis le dossier (`C:\Athena` par défaut, aucun droit d'administrateur n'est demandé) et le modèle de langage, puis laisse faire : il installe ce qui manque (Python 3.12, Ollama, Visual C++) et télécharge les modèles, de quelques minutes à une heure selon ta connexion.
 
-**3.** Lance Athena avec le raccourci **« Athena »** du Bureau.
+**3.** À la fin, laisse cochée la case **« Lancer Athena »**. Ensuite, le raccourci **« Athena »** est dans le menu Démarrer (et sur le Bureau si tu as coché la case).
 
-C'est tout. Pour changer d'avis plus tard : **`Configurer.bat`**. Pour tout retirer : **`Desinstaller.bat`**.
+C'est tout. Au premier lancement, un **accueil en 4 écrans** te fait choisir ta ville, ton micro et ta sortie, et coller une clé de recherche web : crée une clé **Tavily** sur [app.tavily.com](https://app.tavily.com) (gratuit, sans carte bancaire, deux minutes), c'est la plus simple. Ensuite, tout se change dans **⚙ Réglages** (onglet « Clés et services » pour les clés, les mails et l'agenda). Pour tout retirer : **Paramètres de Windows › Applications › Athena › Désinstaller**.
+
+> [!NOTE]
+> **Autre méthode : le ZIP.** Bouton **Code › Download ZIP**, clic droit sur le ZIP et « Extraire tout », puis double-clic sur **`Installer.bat`** (une fenêtre noire, qui pose ensuite quelques questions : recherche web, micro et sortie audio, messagerie). Le détail est plus bas. Les deux méthodes installent la même chose.
 
 > [!TIP]
 > Pour créer tes clés API (recherche web, offres d'emploi) et ajouter tes mots de passe de mails ou ton agenda pas à pas, clique sur le bouton **« Aides »** en bas à droite de la fenêtre d'Athena (la page `app/assets/aide.html`, lisible sans Internet).
+
+> [!TIP]
+> **L'installation s'est mal passée ?** Tout ce qu'a fait l'installateur est noté dans **`installation.log`**, dans le dossier d'Athena. Tu peux relancer l'installateur sans risque : ce qui est déjà en place est sauté, et tes réglages ne sont jamais écrasés.
 
 > [!TIP]
 > **Quelque chose ne marche pas ?** Double-clique sur **`Diagnostic.bat`**. Il vérifie l'installation (carte graphique, modèles, Ollama, micro, configuration…), dit quoi faire pour chaque problème et prépare un rapport, `diagnostic.txt`, à coller dans un signalement. Il ne change rien sur ton PC, et le rapport ne contient ni clé, ni mot de passe, ni adresse.
 
 <details>
 <summary><b>📁 Ce que contient le dossier</b></summary>
+
+Avec l'installateur `.exe`, le dossier (`C:\Athena` par défaut) contient la même chose, sans `Installer.bat`, `Configurer.bat` ni `Desinstaller.bat`, mais avec `unins000.exe` (le désinstallateur que lance Windows) et `installation.log`.
 
 ```
 Athena/               ← ce dépôt (nom libre)
@@ -183,7 +191,9 @@ Athena/               ← ce dépôt (nom libre)
 </details>
 
 <details>
-<summary><b>📋 Le détail de l'installation automatique</b></summary>
+<summary><b>📋 Le détail de l'installation par le ZIP (Installer.bat)</b></summary>
+
+L'installateur `.exe` fait les mêmes étapes, sans fenêtre noire et sans les questions de la fin (l'accueil d'Athena les remplace).
 
 **1. Télécharge Athena** : bouton « Code › Download ZIP » de GitHub, puis clic droit sur le ZIP et « Extraire tout » (ou `git clone`). Mets le dossier où tu veux, par exemple `D:\Athena` ; prévois une dizaine de Go en comptant le modèle d'Ollama, qui se range dans ton dossier utilisateur.
 
@@ -203,16 +213,16 @@ Il crée aussi un raccourci « Athena » sur le Bureau et dans le menu Démarrer
 
 Compte 8 à 9 Go de téléchargement en tout si rien n'est déjà installé : de quelques minutes à une heure, selon ta connexion. Le script peut être **relancé sans risque** : ce qui est déjà installé est sauté, et un `config.toml` existant n'est jamais écrasé. Si le réseau coupe, relance-le. À la fin, un bilan indique ce qui est en place ou manquant, puis la configuration s'ouvre dans la même fenêtre (les mêmes questions que `Configurer.bat`) :
 
-- **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise seulement Brave et Tavily, dont il demande les clés (Entrée pour passer).
+- **Recherche web** : as-tu un serveur SearXNG ? Si oui, il demande l'adresse, l'utilisateur et le mot de passe, et fait un essai. Sinon, Athena utilise Tavily et, si tu en as une, Brave : il demande leurs clés (Entrée pour passer).
 - **Audio** : quel micro et quelle sortie utiliser, avec un essai de chacun.
 - **Messagerie** : ce qu'ouvre le bouton affiché après un résumé de mails (un logiciel trouvé sur le PC, un autre logiciel, ta boîte dans le navigateur, ou rien).
 
-Le mot de passe et les clés sont masqués à la saisie et enregistrés dans les variables d'environnement Windows, jamais dans un fichier. **Pour changer d'avis plus tard : double-clic sur `Configurer.bat`.**
+Le mot de passe et les clés sont masqués à la saisie et enregistrés dans les variables d'environnement Windows, jamais dans un fichier. **Pour changer d'avis plus tard : ⚙ Réglages dans Athena** (ou `Configurer.bat`).
 
 </details>
 
 <details>
-<summary><b>⚙ Options de l'installateur</b></summary>
+<summary><b>⚙ Options de l'installateur du ZIP</b></summary>
 
 Options, à écrire après le nom du script dans un terminal (par exemple `.\Installer.bat -SansOllama`) :
 
@@ -228,7 +238,7 @@ Options, à écrire après le nom du script dans un terminal (par exemple `.\Ins
 
 Les versions des composants sont **volontairement figées** sur celles qui ont été testées : whisper.cpp **v1.9.2** (les versions 1.9.3 et suivantes ne publient plus de binaires Windows) et Silero VAD **v6.2.3**. Le détail est dans `app/installer.ps1`.
 
-> **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `prefs.json`, `history.json`, `reminders.json`, `routines.json`, `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
+> **Tu avais installé une version plus ancienne**, où les `.bat` étaient mélangés au code ? Déplace tes fichiers personnels (`config.toml`, `athena.db` ou les anciens `prefs.json`, `history.json`, `reminders.json`, `routines.json`, et `agenda_token.json`…) dans `app/`, et les dossiers `venv`, `whisper`, `whisper-cpu`, `kokoro`, `vosk` et `silero` à côté de `app/`. Sinon, l'installateur les retélécharge.
 
 </details>
 
@@ -270,8 +280,8 @@ copy config.exemple.toml config.toml
 Ouvre `config.toml` : le fichier est commenté ligne par ligne. Tout réglage absent garde sa valeur par défaut, et une erreur de saisie n'empêche jamais Athena de démarrer (un message `[Config]` s'affiche).
 
 À régler en priorité :
-- ta recherche web : le plus simple est `Configurer.bat`. À la main : une clé Brave dans la variable `ATHENA_BRAVE_KEY` (voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré (ni une clé Tavily), la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
-- ta ville et tes coordonnées : plus simple dans **⚙ Réglages > Changer de ville** ; à la main : `[emploi]` et `[routine]` (Paris par défaut) ;
+- ta recherche web : le plus simple est une clé Tavily, collée dans ⚙ Réglages > Clés et services. À la main : la variable `ATHENA_TAVILY_KEY` (ou `ATHENA_BRAVE_KEY` pour Brave, voir « Secrets »), ou `[recherche] url` et `utilisateur` si tu as un SearXNG ; tant qu'aucun fournisseur n'est configuré, la recherche web est désactivée et Athena le dit. Le réglage `[recherche] fournisseur` (`auto` par défaut) force un choix : `mixte` (tous à la fois), `brave`, `searxng` ou `tavily` ;
+- ta ville et tes coordonnées : plus simple dans **⚙ Réglages > onglet Lieu** ; à la main : `[emploi]` et `[routine]` (Paris par défaut) ;
 - ton prénom pour la salutation vocale : `[ecoute] prenom` (facultatif) ;
 - le nom de ton micro dans les profils `[profils.N]`, pour ajuster le volume (facultatif).
 
@@ -290,7 +300,9 @@ Si Ollama ne tourne pas, Athena lance son serveur toute seule (`ollama serve`, s
 <details>
 <summary><b>🗑 Désinstaller</b></summary>
 
-Ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, les modèles, l'environnement Python et les raccourcis. Il demande ensuite s'il doit supprimer aussi :
+**Installée avec l'`.exe`** : ferme Athena, puis **Paramètres de Windows › Applications › Applications installées › Athena › Désinstaller**. Une fenêtre te demande ce qu'il faut supprimer en plus, toutes les cases étant décochées : tes données (réglages, discussions, rappels, routines et clés enregistrées dans Athena), tes anciennes clés enregistrées dans Windows, les modèles de langage, Ollama, Python 3.12. Le code, l'environnement Python, les modèles de voix, les journaux et les raccourcis sont toujours retirés.
+
+**Installée avec le ZIP** : ferme Athena, puis double-clique sur `Desinstaller.bat`. Il supprime le code, les modèles, l'environnement Python et les raccourcis. Il demande ensuite s'il doit supprimer aussi :
 - tes réglages, discussions et rappels ;
 - tes clés et mots de passe enregistrés dans Windows ;
 - Ollama et les modèles de langage d'Athena ;
@@ -300,29 +312,43 @@ Sans réponse de ta part, tout cela est gardé. La liste complète s'affiche ava
 
 </details>
 
+## 🔄 Mises à jour
+
+Athena vérifie toute seule s'il existe une nouvelle version, **une fois par jour au plus**, et l'affiche par une pastille orange **« Mise à jour »** en haut de la fenêtre. Tout se passe dans **⚙ Réglages › À propos** : version installée, nouveautés de la nouvelle version, bouton **« Vérifier maintenant »**, et un interrupteur pour couper la vérification automatique. Athena demande seulement à GitHub la liste des versions publiées : rien de personnel n'est envoyé.
+
+- **Installée avec l'`.exe`** : le bouton **« Installer la mise à jour »** (un 2e clic confirme) télécharge l'installateur de la nouvelle version, **vérifie son empreinte** (s'il a été abîmé ou modifié, rien n'est installé), ferme Athena, installe la mise à jour, puis rouvre Athena. Compte une minute environ.
+- **Installée avec le ZIP** : le bouton télécharge le nouvel installateur `.exe`. Lance-le et choisis **le même dossier** que ton Athena actuelle.
+- **Installée avec `git clone`** : `git pull` dans le dossier, puis relance Athena.
+
+Dans tous les cas, **tes données sont gardées** : réglages (`config.toml`), discussions, rappels, routines, clés (`athena.db`) et modèles. Une mise à jour ne remplace que le code.
+
 ## 🔐 Secrets
 
-**Aucun mot de passe n'est écrit dans un fichier.** Ils se déclarent comme variables d'environnement Windows, une seule fois :
+**Le plus simple : ⚙ Réglages > Clés et services.** Colle une clé, clique sur « Enregistrer et tester » : Athena l'essaie, puis la garde **chiffrée par le coffre de Windows** dans `app/athena.db` (seul ton compte Windows, sur ce PC, peut la relire). Une clé refusée n'est pas enregistrée ; une carte n'affiche que les 4 derniers caractères. Le même onglet sert aux boîtes mail (Gmail, Proton, OVH ou autre : le serveur se remplit tout seul, la connexion est essayée en lecture seule), à l'agenda Google et à SearXNG.
+
+Les anciennes méthodes marchent toujours : `Configurer.bat`, ou une variable d'environnement Windows créée une fois, par exemple :
 
 ```powershell
-setx ATHENA_SEARX_PASSWORD "ton-mot-de-passe"
+setx ATHENA_TAVILY_KEY "ta-clé"
 ```
 
-puis ferme et rouvre ton terminal. `Configurer.bat` enregistre lui-même celles de la recherche web. Variables utilisées :
+Une clé enregistrée dans Athena passe avant la variable du même nom. Noms utilisés :
 
 | Variable | Pour quoi |
 |---|---|
-| `ATHENA_BRAVE_KEY` | recherche web : ta clé de **recherche** Brave, pour l'appeler en direct sans SearXNG (≠ clé d'administration) |
+| `ATHENA_TAVILY_KEY` | recherche web Tavily (gratuit, sans carte bancaire) |
+| `ATHENA_BRAVE_KEY` | recherche web : ta clé de **recherche** Brave (≠ clé d'administration) |
 | `ATHENA_SEARX_PASSWORD` (et `ATHENA_SEARX_USER`, ou `[recherche] utilisateur`) | recherche web, seulement si tu utilises ton propre SearXNG (authentification basique) |
-| `ATHENA_MAIL_1_PASSWORD`, `ATHENA_MAIL_2_PASSWORD`… | une variable par boîte mail déclarée dans `config.toml` |
-| `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google (puis `app/Connecter-agenda.bat`, une seule fois) |
+| `ATHENA_MAIL_1_PASSWORD`, `ATHENA_MAIL_2_PASSWORD`… | une par boîte mail déclarée dans `config.toml` |
+| `ATHENA_GOOGLE_CLIENT_ID`, `ATHENA_GOOGLE_CLIENT_SECRET` | agenda Google |
 | `ATHENA_JOOBLE_KEY` | offres d'emploi par l'API Jooble, clé gratuite à demander sur fr.jooble.org/api/about (facultatif) |
 | `ATHENA_BRAVE_ADMIN_KEY` | compteur officiel Brave : clé d'administration avec le seul droit `usage:read` (facultatif) |
-| `ATHENA_TAVILY_KEY` | recherche de secours Tavily (facultatif) |
 
-**Clé de recherche Brave :** dans le tableau de bord de l'API Brave Search, crée une clé dans « API keys » (l'abonnement « Search » inclut des crédits gratuits chaque mois, environ 1 000 requêtes : vérifie les conditions actuelles sur le site de Brave). Ne la confonds pas avec la clé d'administration (« Admin keys »), qui ne sait que lire l'usage.
+**Clé Tavily (conseillée) :** crée un compte sur [app.tavily.com](https://app.tavily.com), sans carte bancaire ; la clé s'affiche sur la page d'accueil du compte. L'offre gratuite donne 1 000 crédits par mois, et une recherche d'Athena coûte 1 crédit. Elle suffit pour un usage personnel ; Athena s'arrête d'elle-même un peu avant la limite.
 
-Gmail demande un « mot de passe d'application » ; Proton passe par Proton Mail Bridge. Les détails sont dans `config.exemple.toml`.
+**Clé de recherche Brave (facultative) :** dans le tableau de bord de l'API Brave Search, crée une clé dans « API keys » (l'abonnement « Search » inclut des crédits gratuits chaque mois, environ 1 000 requêtes : vérifie les conditions actuelles sur le site de Brave). Ne la confonds pas avec la clé d'administration (« Admin keys »), qui ne sait que lire l'usage.
+
+Gmail demande un « mot de passe d'application » ; Proton passe par Proton Mail Bridge. La page « Aides » (bouton en bas à droite d'Athena) explique tout pas à pas.
 
 <details>
 <summary><b>📅 Connecter l'agenda Google (facultatif)</b></summary>
@@ -331,11 +357,11 @@ Athena lit tes agendas avec le seul droit `calendar.readonly`. Il faut ta propre
 
 1. Dans la [console Google Cloud](https://console.cloud.google.com), crée un projet et active l'API **Google Calendar**.
 2. Crée un identifiant OAuth de type **application de bureau** et note son identifiant client et son secret.
-3. Définis `ATHENA_GOOGLE_CLIENT_ID` et `ATHENA_GOOGLE_CLIENT_SECRET` (commande `setx`, voir plus haut), puis rouvre ton terminal.
-4. Lance `app/Connecter-agenda.bat` une seule fois : ton navigateur s'ouvre, tu acceptes l'accès en lecture.
+3. Colle-les dans Athena : ⚙ Réglages > Clés et services > Agenda Google, « Enregistrer les clés ».
+4. Clique sur « Connecter mon agenda Google » : ton navigateur s'ouvre, tu acceptes l'accès en lecture (`app/Connecter-agenda.bat` fait la même chose).
 5. Pour que l'autorisation n'expire pas au bout de 7 jours, passe l'application de « Test » à « En production » dans l'écran de consentement OAuth.
 
-L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que Git ignore.
+L'autorisation est gardée chiffrée dans `app/athena.db` (un ancien `agenda_token.json`, en clair, y est importé puis supprimé).
 
 </details>
 
@@ -344,13 +370,15 @@ L'autorisation est gardée dans `agenda_token.json`, un fichier **secret** que G
 - Le modèle, la voix et la transcription tournent sur ton PC.
 - **Mails et agenda** : accès en lecture seule (Athena ne peut ni envoyer, ni supprimer, ni marquer « lu »). Leur contenu n'est jamais écrit dans les logs et, par défaut, pas non plus dans l'historique des discussions. Le réglage `[historique] garder_prive = true` les y enregistre en entier (en texte clair, 3 jours) pour rouvrir une discussion avec la même mise en page ; passer à `false` efface ce qui avait été gardé. Dans tous les cas, ils ne sont jamais redonnés au modèle. L'agenda est fabriqué par le code sans passer par le modèle.
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
-- **Sorties vers Internet** : l'API Brave (tes recherches en direct, et le compteur officiel), ton instance SearXNG si tu en as une, Tavily si tu l'actives, Open-Meteo (seuls les coordonnées de la météo et le nom de ville que tu cherches sont envoyés), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
+- **Sorties vers Internet** : Tavily, Brave (et son compteur officiel) ou ton instance SearXNG, selon ceux que tu as configurés (tes recherches web), Open-Meteo (seuls les coordonnées de la météo et le nom de ville que tu cherches sont envoyés), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
 - **Le journal `athena.log`** (à côté de `Installer.bat`) reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
-- Les fichiers personnels (`config.toml`, `history.json`, `prefs.json`, `agenda_token.json`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
+- **Tes données** (réglages de l'interface, discussions, rappels, routines, compteurs) sont dans un seul fichier, `app/athena.db` (base SQLite, rien à installer). Les échanges privés gardés en entier (mails, agenda, documents joints) y sont **chiffrés par le coffre de Windows** : seul ton compte Windows, sur ce PC, peut les relire. Les anciens fichiers `.json` sont importés automatiquement au premier lancement, puis gardés en `.json.migre`.
+- **Tes clés et mots de passe** enregistrés dans Athena sont eux aussi dans `athena.db`, chiffrés de la même façon. Ce chiffrement protège contre une copie du fichier (sauvegarde, clé USB, autre compte Windows), pas contre un programme qui tourne déjà sous ton compte.
+- Les fichiers personnels (`config.toml`, `athena.db`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
 ## ⚠️ Limites connues
 
-- **La recherche web demande un fournisseur** : une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique), ou une clé Tavily. Sans aucun des trois, Athena répond sans chercher. Avec Brave en direct, tes questions partent chez Brave (et chez Tavily si le secours s'en mêle) ; tu n'as ni Bing ni Google, seulement Brave, avec Tavily en secours. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
+- **La recherche web demande un fournisseur** : une clé Tavily (le plus simple, gratuite et sans carte), une clé Brave (`ATHENA_BRAVE_KEY`), ou ta propre instance SearXNG (format JSON activé, authentification basique). Sans aucun des trois, Athena répond sans chercher. Tes questions de recherche partent chez le ou les fournisseurs que tu as configurés : ni Bing ni Google sans SearXNG. Ne laisse jamais ton SearXNG ouvert à tous sans mot de passe : n'importe qui pourrait brûler ton quota Brave.
 - Un modèle de 9 milliards de paramètres reste faillible : il peut se tromper ou inventer. Une consigne d'honnêteté, les sources affichées, les exposés rédigés d'après Wikipédia et la mention « réponse de mémoire, non vérifiée » limitent le problème sans le supprimer.
 - Le mot « stop » n'est pas entendu pendant qu'Athena parle dans des haut-parleurs (sa propre voix le couvre) ; il l'est entre deux phrases, et le bouton Stop marche toujours.
 - Offres d'emploi : Jooble permet 100 recherches par jour avec une clé gratuite, qui doit venir du site français (fr.jooble.org). Au-delà, ou sans clé, Athena cherche les offres par ta recherche web, si tu en as une : ce sont alors des liens vers des sites d'emploi, pas toujours des annonces précises. L'API France Travail n'est plus ouverte aux particuliers.
@@ -369,11 +397,14 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 <details>
 <summary><b>🗂 Structure du code</b></summary>
 
-À la racine se trouvent les cinq fichiers à double-cliquer (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Diagnostic.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
+À la racine se trouvent les cinq fichiers à double-cliquer de la version ZIP (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Diagnostic.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
 
 | Fichier | Rôle |
 |---|---|
 | `ui_qt.py`, `qtkit.py` | interface PySide6 (fenêtre, widgets maison) |
+| `ui_services.py` | onglet « Clés et services » des réglages et accueil du premier lancement |
+| `services.py` | enregistrer et essayer les clés, SearXNG, boîtes mail et agenda (sans interface) |
+| `cles.py` | coffre des clés : clés et mots de passe chiffrés dans `athena.db` |
 | `engine.py` | moteur : écoute, transcription, modèle, voix, outils |
 | `config.py` | réglages : valeurs par défaut et lecture de `config.toml` |
 | `audio.py` | micros et sorties, mot de réveil (Vosk), voix (Kokoro), transcription (Whisper), détection de la parole (Silero), carillons |
@@ -389,12 +420,16 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 | `documents.py` | lecture des documents joints (PDF, Word, Excel, PowerPoint, OpenDocument, texte) |
 | `tavily.py` | recherche de secours Tavily |
 | `usage.py` | compteur mensuel des recherches Brave |
+| `db.py` | base de données locale `athena.db` (SQLite) et import des anciens fichiers `.json` |
+| `coffre.py` | chiffrement par le coffre de Windows (DPAPI) : échanges privés, clés et mots de passe |
 | `meteo.py` | météo à la demande (Open-Meteo) |
 | `calcul.py` | calculs, conversions d'unités et de devises |
 | `logs.py` | horodatage de la console |
 | `installer.ps1` | installateur : modèles, programmes, environnement Python, modèle Ollama |
 | `desinstaller.ps1` | désinstallateur |
 | `diagnostic.py` | vérification de l'installation et rapport (`Diagnostic.bat`) |
+| `maj.py`, `ui_maj.py` | mises à jour : vérification sur GitHub, téléchargement vérifié et installation de la nouvelle version ; onglet « À propos » |
+| `installateur/` | installateur Windows `Athena-Setup-<version>.exe` (Inno Setup 6.7) : `athena.iss` le décrit, `construire.ps1` le fabrique. GitHub le fabrique tout seul à chaque version publiée et l'ajoute à la version |
 | `tests/` | tests automatiques, pour les développeurs : `app\Tester.bat` les lance (installe `pytest` au besoin, données inventées, ni réseau ni fichiers personnels) |
 | `configurer.py` | questions de configuration : recherche web, micro, sortie audio et messagerie |
 | `Athena.pyw`, `Athena-console.bat` | lanceurs sans et avec console |
@@ -404,4 +439,6 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 
 ## 📄 Licence
 
-[MIT](LICENSE).
+Athena est un logiciel libre, distribué sous [licence publique générale GNU, version 3](LICENSE) (GPL-3.0) ou toute version ultérieure : tu peux l'utiliser, l'étudier, la modifier et la redistribuer, à condition que toute version redistribuée reste sous la même licence, avec son code source. Voir [NOTICE](NOTICE).
+
+Les versions 0.12.1 et antérieures ont été publiées sous licence MIT ; les copies déjà obtenues de ces versions restent utilisables selon cette licence.

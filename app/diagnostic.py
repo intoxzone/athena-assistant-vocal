@@ -357,6 +357,7 @@ def charger_moteur(r):
         r.ligne(FAIL, f"Le moteur d'Athena ne se charge pas : {type(e).__name__}: {str(e)[:200]}",
                 "Une bibliothèque manque ou est abîmée : relance Installer.bat.")
         return None
+    proteger_coffre()
     url = (getattr(engine, "SEARX_URL", "") or "").strip()
     if url:
         _secrets_connus.add(url.rstrip("/"))
@@ -433,6 +434,111 @@ def verifier_ollama(r, eng):
         r.ligne(INFO, "Aucun modèle chargé en ce moment (il se charge à la première question).")
 
 
+DB_FILE = os.path.join(HERE, "athena.db")
+OLD_JSON = ("prefs.json", "usage.json", "veille_vue.json", "reminders.json", "routines.json", "history.json")
+
+
+def base_lecture():
+    """Connexion en LECTURE SEULE à athena.db (le diagnostic n'écrit jamais dedans), ou None si elle n'existe pas ou ne s'ouvre pas."""
+    if not os.path.isfile(DB_FILE): return None
+    import sqlite3
+    try:
+        # base fermée proprement (pas de journal -wal) : « immutable », aucun fichier créé à côté ; sinon lecture seule normale
+        mode = "mode=ro" if os.path.exists(DB_FILE + "-wal") else "immutable=1"
+        return sqlite3.connect("file:" + DB_FILE.replace("\\", "/") + "?" + mode, uri=True, timeout=3)
+    except sqlite3.Error:
+        return None
+
+
+def cles_enregistrees():
+    """Noms des clés gardées dans Athena (table `secrets`), lus en lecture seule ; jamais leur valeur."""
+    c = base_lecture()
+    if c is None: return set()
+    try:
+        return {row[0] for row in c.execute("SELECT name FROM secrets")}
+    except Exception:
+        return set()
+    finally:
+        c.close()
+
+
+def proteger_coffre():
+    """Le diagnostic n'ouvre jamais la base en écriture ni ne déchiffre une clé : « définie » suffit."""
+    try:
+        import cles
+    except Exception:
+        return
+    noms = cles_enregistrees()
+    cles.read = lambda name: "définie" if name in noms else None
+    cles.stored = lambda name: name in noms
+
+
+def choix_audio():
+    """Micro et sortie choisis dans Athena, lus sans rien modifier (base en lecture seule, sinon l'ancien prefs.json)."""
+    c = base_lecture()
+    if c is not None:
+        try:
+            row = c.execute("SELECT value FROM kv WHERE ns = 'prefs' AND key = 'audio'").fetchone()
+            return json.loads(row[0]) if row else {}
+        except Exception:
+            return {}
+        finally:
+            c.close()
+    try:
+        with open(os.path.join(HERE, "prefs.json"), encoding="utf-8") as f:
+            return json.load(f).get("audio") or {}
+    except Exception:
+        return {}
+
+
+def verifier_base(r):
+    r.section("Données d'Athena (athena.db)")
+    anciens = [n for n in OLD_JSON if os.path.isfile(os.path.join(HERE, n))]
+    abimes = sorted(n for n in os.listdir(HERE) if n.endswith(".bad") or ".db.bad-" in n) if os.path.isdir(HERE) else []
+    c = base_lecture()
+    if c is None:
+        if os.path.isfile(DB_FILE):
+            r.ligne(FAIL, "La base athena.db ne s'ouvre pas", "Ferme Athena et relance-la : une base abîmée est mise de côté et une neuve est créée.")
+        else:
+            r.ligne(INFO, "Base athena.db : pas encore créée (elle l'est au premier lancement d'Athena)")
+        if anciens: r.ligne(INFO, f"Anciens fichiers qui seront importés au prochain lancement : {', '.join(anciens)}")
+        return
+    try:
+        etat = c.execute("PRAGMA quick_check").fetchone()[0]
+        schema = (c.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone() or ["?"])[0]
+        r.ligne(OK if etat == "ok" else FAIL, f"Base athena.db : {mo(taille(DB_FILE)) if taille(DB_FILE) >= 1024 ** 2 else str(max(1, taille(DB_FILE) // 1024)) + ' Ko'}, {'en bon état' if etat == 'ok' else 'ABÎMÉE'} (schéma {schema})",
+                "" if etat == "ok" else "Ferme Athena et relance-la : elle met la base abîmée de côté et en crée une neuve.")
+        def compte(sql):
+            try: return c.execute(sql).fetchone()[0]
+            except Exception: return None
+        convs, echanges = compte("SELECT count(*) FROM conversations"), compte("SELECT count(*) FROM turns")
+        chiffres, rappels = compte("SELECT count(*) FROM turns WHERE enc = 1"), compte("SELECT count(*) FROM reminders")
+        try:
+            row = c.execute("SELECT value FROM kv WHERE ns = 'routines' AND key = 'liste'").fetchone()
+            routines = len(json.loads(row[0])) if row else 0
+        except Exception:
+            routines = None
+        nb = lambda v: "?" if v is None else str(v)
+        r.ligne(INFO, f"Discussions : {nb(convs)} ({nb(echanges)} échanges, dont {nb(chiffres)} privés chiffrés) · rappels : {nb(rappels)} · routines : {nb(routines)}")
+        secrets = compte("SELECT count(*) FROM secrets")
+        if secrets: r.ligne(INFO, f"Clés et mots de passe enregistrés dans Athena (chiffrés) : {secrets}")
+    except Exception as e:
+        r.ligne(FAIL, f"Base athena.db illisible ({type(e).__name__})", "Ferme Athena et relance-la.")
+    finally:
+        c.close()
+    if anciens: r.ligne(INFO, f"Anciens fichiers pas encore importés (ils le seront au prochain lancement) : {', '.join(anciens)}")
+    migres = sorted(n for n in os.listdir(HERE) if n.endswith(".json.migre"))
+    if migres: r.ligne(INFO, f"Anciens fichiers importés, gardés en sauvegarde : {len(migres)} (.json.migre)")
+    if abimes: r.ligne(WARN, f"Fichiers abîmés mis de côté : {', '.join(abimes[:6])}", "Ils ne servent plus : tu peux les garder ou les supprimer.")
+    try:
+        import coffre
+        ok = coffre.available() and coffre.unprotect(coffre.protect(b"essai")) == b"essai"
+    except Exception:
+        ok = False
+    r.ligne(OK if ok else WARN, "Coffre de Windows (chiffrement des échanges privés et des clés) : " + ("disponible" if ok else "indisponible"),
+            "" if ok else "Les échanges privés sont gardés sous forme de note neutre (rien en clair).")
+
+
 def verifier_audio(r, eng):
     r.section("Audio")
     if not eng:
@@ -444,7 +550,7 @@ def verifier_audio(r, eng):
     r.ligne(OK if entrees else FAIL, f"{len(entrees)} micro(s) trouvé(s)" + (f" : {', '.join(entrees[:6])}" if entrees else ""),
             "" if entrees else "Branche un micro, puis vérifie Paramètres Windows > Confidentialité > Microphone.")
     r.ligne(OK if sorties else FAIL, f"{len(sorties)} sortie(s) audio trouvée(s)" + (f" : {', '.join(sorties[:6])}" if sorties else ""))
-    choix = (eng.load_prefs().get("audio") or {})
+    choix = choix_audio()                        # lu sans rien modifier (eng.load_prefs importerait l'ancien prefs.json dans la base)
     for cle, nom, liste in (("input", "Micro choisi", entrees), ("output", "Sortie choisie", sorties)):
         val = choix.get(cle)
         if not val:
@@ -482,18 +588,18 @@ def verifier_services(r, eng):
     if comptes:
         sans = sum(1 for a in comptes if not defini(a.get("mot_de_passe_env", "")))
         r.ligne(OK if not sans else WARN, f"Boîtes mail : {len(comptes)}" + (f", dont {sans} sans mot de passe défini" if sans else ""),
-                "" if not sans else "Crée la variable indiquée par mot_de_passe_env (voir le README, section Secrets).")
+                "" if not sans else "Saisis son mot de passe dans Athena : ⚙ > Clés et services > Boîtes mail.")
     else:
         r.ligne(INFO, "Boîtes mail : aucune")
     try:
         import agenda
-        jeton = os.path.isfile(agenda.TOKEN_PATH)
+        jeton = os.path.isfile(agenda.TOKEN_PATH) or agenda.TOKEN_NAME in cles_enregistrees()
     except Exception:
         jeton = False
     cles = defini("ATHENA_GOOGLE_CLIENT_ID") and defini("ATHENA_GOOGLE_CLIENT_SECRET")
     if cles or jeton:
         r.ligne(OK if cles and jeton else WARN, f"Agenda Google : clés {'définies' if cles else 'absentes'}, accès {'autorisé' if jeton else 'pas encore autorisé'}",
-                "" if cles and jeton else "Lance app\\Connecter-agenda.bat (après avoir créé les clés).")
+                "" if cles and jeton else "Dans Athena : ⚙ > Clés et services > Agenda Google.")
     else:
         r.ligne(INFO, "Agenda Google : non utilisé")
 
@@ -569,6 +675,7 @@ def main():
     verifier_ollama(r, eng)
     verifier_audio(r, eng)
     verifier_services(r, eng)
+    verifier_base(r)
     verifier_journal(r)
     nb_fail, nb_warn = ecrire_rapport(r)
     couleur = ROUGE if nb_fail else JAUNE if nb_warn else VERT

@@ -78,7 +78,7 @@ gain_vosk_defaut  = 1.0   # volume pour le mot de réveil « Athena »
 #  - Ton propre SearXNG : adresse et utilisateur ci-dessous, mot de passe dans la variable d'environnement ATHENA_SEARX_PASSWORD.
 #  - Tavily seul : clé dans ATHENA_TAVILY_KEY.
 # « auto » : SearXNG s'il est configuré, sinon Brave, sinon Tavily. Tavily sert toujours de secours aux deux autres (Brave en pause ou en panne).
-# « mixte » : tous ceux qui sont configurés, en même temps ; les sources alternent (une de Brave, une de Tavily, une de ton SearXNG). Chaque recherche
+# « mixte » : tous ceux qui sont configurés, en même temps ; les sources alternent (une de Tavily, une de Brave, une de ton SearXNG). Chaque recherche
 # coûte alors en général 1 requête Brave ET 1 crédit Tavily. Les offres d'emploi gardent un seul fournisseur (comme « auto »).
 # Tant qu'aucun fournisseur n'est configuré, la recherche web est désactivée (Athena le dit).
 fournisseur  = "auto"   # "auto" | "mixte" | "brave" | "searxng" | "tavily" (un nom précis ignore les autres, même s'ils sont configurés)
@@ -124,18 +124,19 @@ meteo_directe       = true   # « quel temps demain à Paris ? », « va-t-il pl
 calculs             = true   # « combien font 17 % de 240 ? », « 5 miles en km », « 80 dollars en euros » (devises : taux de la BCE, API Frankfurter)
 
 [historique]
-# Historique des discussions (history.json, texte clair sur ton PC, supprimé après 3 jours sans activité sauf discussions épinglées).
+# Historique des discussions (dans la base athena.db sur ton PC, supprimé après 3 jours sans activité sauf discussions épinglées).
 # Quand tu rouvres une discussion, Athena la redessine comme à l'origine (cartes Sources, offres, News IA, boutons).
 # garder_prive : les échanges PRIVÉS (mails, agenda) sont-ils enregistrés en entier, pour être rouverts à l'identique ?
 #   false (défaut) = non : à la place, une note neutre « le résumé n'est pas conservé » (rien de ton courrier ni de ton agenda sur le disque)
-#   true           = oui : objets et expéditeurs des mails, rendez-vous de l'agenda et résumés écrits sont gardés dans history.json
+#   true           = oui : objets et expéditeurs des mails, rendez-vous de l'agenda et résumés écrits sont gardés dans athena.db,
+#                    CHIFFRÉS par le coffre de Windows (lisibles seulement par ton compte Windows, sur ce PC)
 # Passer de true à false EFFACE aussi ce qui avait déjà été gardé. Dans tous les cas, ces échanges ne sont jamais redonnés au modèle.
 garder_prive = false
 
 [rappels]
 # Minuteurs, rappels et réveils, entièrement locaux : « minuteur de 10 minutes », « rappelle-moi dans une heure d'appeler Paul »,
 # « rappelle-moi demain à 9 h de ... », « réveille-moi à 7 h 30 », « quels sont mes rappels ? », « annule le minuteur ».
-# Ils sont gardés dans reminders.json (texte clair, ignoré par Git) et sonnent même si Athena a été fermée puis rouverte (rappel « manqué »).
+# Ils sont gardés dans la base athena.db (texte clair, ignorée par Git) et sonnent même si Athena a été fermée puis rouverte (rappel « manqué »).
 # Quand un rappel sonne : bip, message à l'écran, fenêtre passée devant, et voix si le micro est allumé. Athena doit être OUVERTE pour qu'il sonne.
 actif = true
 son   = true                         # bip (trois notes) quand un rappel sonne
@@ -171,7 +172,7 @@ compteur_brave        = true
 # ou clic sur la pastille « News IA » (en haut à droite).
 # Athena repère les nouveaux modèles qui tiennent sur ta carte (Ollama, Hugging Face) et des articles en français. LECTURE SEULE, adresses
 # publiques seulement (rien de personnel n'est envoyé), aucun modèle de langage : les cartes sont fabriquées par le code.
-# Ce que tu as déjà vu est mémorisé dans veille_vue.json (personnel, ignoré par Git).
+# Ce que tu as déjà vu est mémorisé dans la base athena.db (personnelle, ignorée par Git).
 actif           = true     # false = pas de News IA du tout (la pastille disparaît)
 verif_demarrage = true     # plus utilisé (la pastille « News IA » a été retirée : demande-les, ou mets-les dans une routine)
 jours           = 30       # modèles des N derniers jours
@@ -258,20 +259,13 @@ thunderbird_exe = ""
 # mot_de_passe_env = "ATHENA_MAIL_3_PASSWORD"
 
 [routine]
-# « Routine du matin » : dis (ou écris) une de ces phrases, Athena enchaîne les parties ci-dessous, chacune dans son bloc.
-# À voix haute elle reste brève (une ou deux phrases par partie) ; le détail, les cartes et les sources sont à l'écran.
-# La commande « stop » (voix, ou bouton Stop, ou taper « stop ») coupe la voix et arrête la routine.
-# Depuis ⚙ > Mes routines, tu peux créer tes propres routines (plusieurs, avec leurs phrases et leurs parties) : elles sont enregistrées
-# dans routines.json, et alors « phrases », « parties », « recherche_politique » et « recherche_monde » ci-dessous ne servent plus.
-phrases = ["routine du matin", "routine matinale", "lance la routine"]
-# Parties dans l'ordre. Choix : "meteo", "agenda", "mails", "emploi", "politique", "monde". Retire-en pour les sauter.
-parties = ["meteo", "agenda", "mails", "emploi", "politique", "monde"]
-# Météo : service Open-Meteo (gratuit, sans clé ; seules ces coordonnées lui sont envoyées). Par défaut : Paris (mets les coordonnées de ta ville).
+# Réglages communs à TOUTES les routines. Les routines elles-mêmes (nom, phrases, parties) se créent dans ⚙ > Routines
+# (« Mes routines ») et sont enregistrées dans la base athena.db ; à la première ouverture, Athena y met une routine d'exemple,
+# « Routine du matin », que tu peux modifier ou supprimer. À voix haute, une routine reste brève (une ou deux phrases par partie) ;
+# le détail, les cartes et les sources sont à l'écran. La commande « stop » (voix, bouton Stop ou « stop » tapé) l'arrête.
+# Coordonnées de ta ville par défaut (météo, routines ; changées aussi par ⚙ > Lieu). Service Open-Meteo (gratuit, sans clé ; seules ces coordonnées lui sont envoyées). Par défaut : Paris (mets les coordonnées de ta ville).
 latitude  = 48.8566
 longitude = 2.3522
-# Recherches d'actualité (via ton SearXNG, résultats du jour, résumés par Qwen uniquement d'après ces résultats).
-recherche_politique = "actualité politique France aujourd'hui"
-recherche_monde     = "actualité internationale monde aujourd'hui"
 phrases_actu = 4     # phrases maximum d'un résumé d'actualité de longueur « Normale » (à l'écran ; à voix haute : les 2 premières).
                      # Dans « Mes routines », chaque actualité peut aussi être « Courte » (2 phrases) ou « Longue » (6 phrases).
 delai        = 10    # secondes max pour joindre la météo / la recherche

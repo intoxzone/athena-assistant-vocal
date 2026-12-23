@@ -11,19 +11,33 @@
 
 .PARAMETER Simulation
     Pose les questions et montre ce qui serait supprimé, sans rien supprimer.
+
+.PARAMETER PourExe
+    Mode utilisé par le désinstallateur de Windows (installateur .exe) : aucune question, les choix viennent des paramètres
+    -SupprimerDonnees, -SupprimerVariables, -SupprimerModeles, -SupprimerOllama, -SupprimerPython ; le code installé par l'.exe
+    est retiré ensuite par le désinstallateur lui-même. Sortie en UTF-8 avec des lignes « @@ETAPE|… » et « @@RESTE|… ».
 #>
 [CmdletBinding()]
-param([switch]$Simulation)
+param(
+    [switch]$Simulation,
+    [switch]$PourExe,
+    [switch]$SupprimerDonnees,
+    [switch]$SupprimerVariables,
+    [switch]$SupprimerModeles,
+    [switch]$SupprimerOllama,
+    [switch]$SupprimerPython
+)
 
 $ErrorActionPreference = 'Stop'
+if ($PourExe) { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) }     # le désinstallateur .exe lit cette sortie en UTF-8
 $App    = $PSScriptRoot
 $Racine = Split-Path -Parent $App
 $Restes = New-Object System.Collections.Generic.List[string]
 
-function Write-Etape([string]$Texte) { Write-Host ''; Write-Host "==> $Texte" -ForegroundColor Cyan }
+function Write-Etape([string]$Texte) { Write-Host ''; Write-Host "==> $Texte" -ForegroundColor Cyan; if ($PourExe) { Write-Host "@@ETAPE|$Texte" } }
 function Write-Ok([string]$Texte)    { Write-Host "    [OK] $Texte" -ForegroundColor Green }
 function Write-Info([string]$Texte)  { Write-Host "    $Texte" }
-function Write-Echec([string]$Texte) { Write-Host "    [RESTE] $Texte" -ForegroundColor Yellow; $script:Restes.Add($Texte) }
+function Write-Echec([string]$Texte) { Write-Host "    [RESTE] $Texte" -ForegroundColor Yellow; if ($PourExe) { Write-Host "@@RESTE|$Texte" }; $script:Restes.Add($Texte) }
 function Read-Oui([string]$Question) { return ((Read-Host "  $Question (o/N)") -match '^\s*(o|oui|y|yes)\s*$') }
 
 # Fichiers et dossiers existants qui correspondent à ces noms (jokers permis), directement dans $Dossier.
@@ -82,7 +96,8 @@ function Get-Raccourcis {
 
 function Get-EnMarche {
     $Debut = $Racine.TrimEnd('\') + '\'
-    return @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Debut, 'OrdinalIgnoreCase') })
+    # unins000 : le désinstallateur de Windows lui-même (installateur .exe), qui tourne depuis ce dossier.
+    return @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Debut, 'OrdinalIgnoreCase') -and $_.ProcessName -notmatch '^unins\d+$' })
 }
 
 # Modèle de langage indiqué dans config.toml, section [llm].
@@ -141,7 +156,11 @@ if (-not (Test-Path (Join-Path $App 'engine.py')) -or -not (Test-Path (Join-Path
     Write-Host 'Ce dossier n''est pas celui d''Athena : rien n''a été supprimé.' -ForegroundColor Red
     exit 1
 }
-if (-not $Simulation) {
+if ($PourExe -and (Get-EnMarche).Count -gt 0) {
+    Write-Host "@@RESTE|Athena est encore ouverte ($((Get-EnMarche | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ', ')) : rien n'a été supprimé."
+    exit 2
+}
+if (-not $Simulation -and -not $PourExe) {
     for ($Essai = 0; $Essai -lt 3 -and (Get-EnMarche).Count -gt 0; $Essai++) {
         Write-Host ''
         Write-Host "  Athena est encore ouverte ($((Get-EnMarche | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ', '))." -ForegroundColor Yellow
@@ -153,16 +172,20 @@ if (-not $Simulation) {
 # --- Ce qui existe -----------------------------------------------------------------------------
 $Depot    = (Test-Path (Join-Path $App '.git')) -or (Test-Path (Join-Path $Racine '.git'))
 $Dossiers = @(Get-Existants $Racine @('venv', 'whisper', 'whisper-cpu', 'kokoro', 'vosk', 'silero'))
-$Donnees  = @(Get-Existants $App @('config.toml', 'config.toml.*', 'prefs.json*', 'history.json*', 'reminders.json*', 'routines.json*', 'usage.json*', 'veille_vue.json*', 'agenda_token.json*'))
+$Donnees  = @(Get-Existants $App @('config.toml', 'config.toml.*', 'prefs.json*', 'history.json*', 'reminders.json*', 'routines.json*', 'usage.json*', 'veille_vue.json*', 'agenda_token.json*', 'athena.db*'))
 $Code     = @()
-if (-not $Depot) {
+if ($PourExe) {
+    # Le désinstallateur de Windows retire lui-même le code qu'il a installé : ici seulement ce qu'Athena a créé à côté.
+    $Code += Get-Existants $App @('__pycache__', '.pytest_cache', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png')
+    $Code += Get-Existants $Racine @('diagnostic.txt', 'athena.log*', 'installation.log')
+} elseif (-not $Depot) {
     $Code += Get-Existants $App @('*.py', '*.pyw', '*.ps1', '*.bat', 'requirements.txt', 'requirements-dev.txt', 'pytest.ini', 'tests', '.pytest_cache', 'config.exemple.toml', '.gitignore', 'assets', '__pycache__', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png', 'Athena.lnk')
     $Code += Get-Existants (Join-Path $Racine 'docs\captures') @('Athena*.png')
     $Code += Get-Existants (Join-Path $Racine 'docs') @('logo.png')
     $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat', 'Diagnostic.bat', 'diagnostic.txt', 'athena.log*')
     $Lisez = Join-Path $Racine 'README.md'
     if ((Test-Path -LiteralPath $Lisez) -and "$(Get-Content -LiteralPath $Lisez -TotalCount 1)" -match '^\W*Athena\s*$') {      # sinon, ce README n'est pas le nôtre
-        $Code += Get-Existants $Racine @('README.md', 'LICENSE', '.gitignore', '.gitattributes', '.github')
+        $Code += Get-Existants $Racine @('README.md', 'LICENSE', 'NOTICE', '.gitignore', '.gitattributes', '.github')
     }
 }
 $Raccourcis = @(Get-Raccourcis)
@@ -175,7 +198,14 @@ $Modeles    = @(@($Modele, 'qwen3.5:9b', 'qwen3.5:4b') | Select-Object -Unique) 
 Write-Etape 'Que veux-tu supprimer en plus d''Athena ?'
 Write-Info 'Entrée = non, on garde.'
 Write-Host ''
-$OterDonnees = $false; $OterSecrets = $false; $OterModele = $false; $OterOllama = $false
+$OterDonnees = $false; $OterSecrets = $false; $OterModele = $false; $OterOllama = $false; $OterPython = $false
+if ($PourExe) {
+    $OterDonnees = [bool]$SupprimerDonnees -and $Donnees.Count -gt 0
+    $OterSecrets = [bool]$SupprimerVariables -and $Secrets.Count -gt 0
+    $OterOllama  = [bool]$SupprimerOllama -and [bool]$Ollama
+    $OterModele  = ($OterOllama -or [bool]$SupprimerModeles) -and [bool]$Ollama
+    $OterPython  = [bool]$SupprimerPython
+} else {
 if ($Donnees.Count -gt 0) { $OterDonnees = Read-Oui 'Tes réglages, discussions et rappels ?' }
 if ($Secrets.Count -gt 0) { $OterSecrets = Read-Oui "Tes $($Secrets.Count) clés et mots de passe enregistrés pour Athena (Brave, Tavily, mails...) ?" }
 if ($Ollama) {
@@ -183,6 +213,7 @@ if ($Ollama) {
     $OterModele = $OterOllama -or (Read-Oui "Seulement les modèles de langage d'Athena ($($Modeles -join ', ') : ceux qui sont installés, plusieurs Go) ?")
 }
 $OterPython = Read-Oui 'Python 3.12 ? (non si tu as un doute : d''autres programmes peuvent s''en servir)'
+}
 
 # --- Récapitulatif et confirmation ---------------------------------------------------------------
 Write-Etape 'Ce qui va être supprimé'
@@ -205,8 +236,8 @@ Write-Info 'Tout autre fichier que tu aurais rangé dans ce dossier'
 
 Write-Host ''
 if ($Simulation) { Write-Host 'Simulation terminée : rien n''a été supprimé.' -ForegroundColor Green; exit 0 }
-Write-Host '  Cette suppression est définitive (pas de passage par la corbeille).' -ForegroundColor Yellow
-if ("$(Read-Host '  Tape SUPPRIMER pour confirmer, ou Entrée pour annuler')".Trim() -ne 'SUPPRIMER') {
+if (-not $PourExe) { Write-Host '  Cette suppression est définitive (pas de passage par la corbeille).' -ForegroundColor Yellow }
+if (-not $PourExe -and "$(Read-Host '  Tape SUPPRIMER pour confirmer, ou Entrée pour annuler')".Trim() -ne 'SUPPRIMER') {
     Write-Host 'Annulé : rien n''a été supprimé.' -ForegroundColor Green
     exit 0
 }
@@ -220,7 +251,8 @@ if ($OterSecrets) { foreach ($S in $Secrets) { Remove-Secret $S } }
 if ($OterModele) { Remove-Modele $Modeles $Ollama }
 if ($OterOllama) { Uninstall-Programme 'Ollama.Ollama' 'Ollama' }
 if ($OterPython) { Uninstall-Programme 'Python.Python.3.12' 'Python 3.12' }
-$Jeton = $OterDonnees -and @($Donnees | Where-Object { $_ -like '*agenda_token.json' }).Count -gt 0
+# L'accès à l'agenda Google était dans agenda_token.json, il est maintenant (chiffré) dans athena.db.
+$Jeton = $OterDonnees -and @($Donnees | Where-Object { $_ -like '*agenda_token.json' -or $_ -like '*athena.db' }).Count -gt 0
 if ($OterDonnees) { foreach ($C in $Donnees) { Remove-Element $C } }
 foreach ($C in $Code) { Remove-Element $C }                # le code en dernier : si la fenêtre est fermée avant, on peut relancer
 # LOCALAPPDATA et pas TEMP : avec un nom de session accentué, TEMP est un chemin abrégé (NOM~1) que PowerShell ne sait pas toujours suivre.
@@ -233,7 +265,7 @@ Remove-SiVide (Join-Path $env:ProgramData 'Athena')
 foreach ($T in (Join-Path $Temp 'athena-installation'), (Join-Path $Temp 'athena_whisper_server.log')) {
     if (Test-Path $T) { Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue }
 }
-if (-not $Depot) {
+if (-not $Depot -and -not $PourExe) {      # .exe : le désinstallateur de Windows retire ensuite ses fichiers, puis les dossiers vides
     foreach ($D in (Join-Path $Racine 'docs\captures'), (Join-Path $Racine 'docs'), $App) { Remove-SiVide $D }
     if ([IO.Path]::GetPathRoot($Racine) -ne $Racine) { Remove-SiVide $Racine }
 }
@@ -244,6 +276,9 @@ else {
     Write-Host "Athena est désinstallée, sauf $($Restes.Count) élément(s) :" -ForegroundColor Yellow
     foreach ($R in $Restes) { Write-Host "  - $R" -ForegroundColor Yellow }
 }
-if ($Jeton) { Write-Host 'Pour retirer aussi l''accès à ton agenda côté Google : https://myaccount.google.com/permissions' }
+if ($Jeton) {
+    Write-Host 'Si tu avais connecté ton agenda Google, retire aussi l''accès côté Google : https://myaccount.google.com/permissions'
+    if ($PourExe) { Write-Host '@@AGENDA|' }
+}
 if (Test-Path -LiteralPath $Racine) { Write-Host "Il reste des fichiers dans $Racine." }
 exit $(if ($Restes.Count -eq 0) { 0 } else { 1 })

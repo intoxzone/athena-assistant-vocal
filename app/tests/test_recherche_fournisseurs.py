@@ -75,7 +75,7 @@ def test_mixte_alterne_les_trois_sans_doublon(monkeypatch, faux):
     cles(monkeypatch)
     data = recherche.mixed_data("prix du baril")
     urls = [r["url"] for r in data["results"]]
-    assert urls[:3] == ["https://a.fr/1", "https://b.fr/1", "https://c.fr/1"]      # un de chaque fournisseur d'abord
+    assert urls[:3] == ["https://b.fr/1", "https://a.fr/1", "https://c.fr/1"]      # un de chaque fournisseur, Tavily (b) d abord
     assert "https://a.fr/1/" not in urls and len(urls) == 4                        # même page trouvée deux fois : gardée une fois
     assert ("searxng", "prix du baril", "google cse,bing") in faux.appels          # SearXNG sans Brave (déjà interrogé en direct)
     assert recherche.usage_info()["used"] == 1                                     # une requête Brave comptée
@@ -125,12 +125,12 @@ def test_blocage_du_quota_brave(monkeypatch, faux):
     monkeypatch.setattr(config, "SEARCH_PROVIDER", "brave")
     monkeypatch.setattr(config, "BRAVE_WARN", 1)
     monkeypatch.setattr(config, "BRAVE_BLOCK", 2)
-    assert recherche.brave_level() == 0 and recherche.searx_extra_params() == {}
+    assert recherche.brave_level() == 0 and recherche.searx_extra_params() == {"safesearch": 2}
     recherche.usage_store().add_brave()
     assert recherche.brave_level() == 1
     recherche.usage_store().add_brave()
     assert recherche.brave_level() == 2
-    assert recherche.searx_extra_params() == {"engines": "google cse"}            # SearXNG sans Brave
+    assert recherche.searx_extra_params() == {"safesearch": 2, "engines": "google cse"}            # SearXNG sans Brave
     recherche.direct_data("a")
     assert not [a for a in faux.appels if a[0] == "brave"]                        # plus aucune requête Brave
     assert [a for a in faux.appels if a[0] == "tavily"]                           # Tavily à la place
@@ -183,3 +183,33 @@ def test_searxng_en_panne(monkeypatch, faux):
 def test_moteur_redonne_les_noms(engine):
     for nom in ("search_mode", "mixed_data", "usage_info", "brave_level", "clean_results", "via_of", "tavily_info"):
         assert getattr(engine, nom) is getattr(recherche, nom)
+
+
+def test_filtre_contenus_adultes():
+    """Constat du 23/12/2026 : un site pornographique dans les sources (Bing par SearXNG) : filtre strict partout."""
+    import brave, tavily
+    assert recherche.searx_extra_params()["safesearch"] == 2
+    assert brave._params("a", 5, None, 1, "FR", "fr")["safesearch"] == "strict"
+    vu = {}
+    class Http:
+        @staticmethod
+        def post(url, json=None, headers=None, timeout=None):
+            vu.update(json)
+            class R:
+                status_code = 200
+                @staticmethod
+                def json(): return {"results": []}
+            return R()
+    tavily.search("k", "a", http=Http)
+    assert vu.get("safe_search") is True and vu.get("search_depth") == "basic"
+
+
+def test_encart_brave_masque_si_brave_inutilise(monkeypatch):
+    """Sans clé Brave et sans requête comptée ce mois-ci, `active` est faux (l'interface masque l'encart Brave)."""
+    monkeypatch.setattr(recherche.config, "get_secret", lambda nom, defaut=None: None)
+    assert recherche.usage_info()["active"] is False
+    monkeypatch.setattr(recherche.config, "get_secret", lambda nom, defaut=None: "cle" if nom == recherche.config.BRAVE_KEY_ENV else None)
+    assert recherche.usage_info()["active"] is True                    # clé de recherche Brave définie
+    monkeypatch.setattr(recherche.config, "get_secret", lambda nom, defaut=None: None)
+    recherche.usage_store().add_brave()
+    assert recherche.usage_info()["active"] is True                    # déjà des requêtes Brave ce mois-ci (par exemple via SearXNG)

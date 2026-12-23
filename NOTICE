@@ -1,0 +1,20 @@
+Athena — assistant local, vocal et écrit
+Copyright (C) 2026 int0x
+
+Ce programme est un logiciel libre : tu peux le redistribuer et/ou le modifier
+selon les termes de la Licence publique générale GNU (GNU GPL) publiée par la
+Free Software Foundation, version 3 de la licence, ou (à ton choix) toute
+version ultérieure.
+
+Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE
+GARANTIE, sans même la garantie implicite de QUALITÉ MARCHANDE ou
+d'ADÉQUATION À UN USAGE PARTICULIER. Voir la licence GNU GPL pour plus de
+détails : fichier LICENSE (texte officiel, en anglais), ou
+<https://www.gnu.org/licenses/>.
+
+Les versions 0.12.1 et antérieures d'Athena ont été publiées sous licence MIT :
+les copies déjà obtenues de ces versions restent utilisables selon cette licence.
+
+Athena utilise des bibliothèques qui gardent leurs propres licences, notamment
+PySide6 (LGPL-3.0), phonemizer et espeak-ng (GPL-3.0), Vosk et trafilatura
+(Apache-2.0), ONNX Runtime (MIT).

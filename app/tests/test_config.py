@@ -83,12 +83,12 @@ def test_boites_mail(charger):
 
 def test_listes_et_seuils(charger):
     cfg, lignes = charger('[routine]\nparties = ["Météo", "inconnu", "mails"]\nphrases = ["Routine du MATIN !"]\n'
-                          '[ecoute]\nseuil_parole = 0.3\nseuil_silence = 0.4\n')
-    assert cfg.ROUTINE_PARTS == ["meteo", "mails"]                 # sans accent, partie inconnue retirée
-    assert cfg.ROUTINE_PHRASES == ["routine du matin"]
+                          'recherche_monde = "x"\n[ecoute]\nseuil_parole = 0.3\nseuil_silence = 0.4\n')
+    assert not hasattr(cfg, "ROUTINE_PARTS") and not hasattr(cfg, "ROUTINE_PHRASES")   # routine du matin en dur retirée (23/12/2026)
     assert (cfg.VAD_SPEECH_PROB, cfg.VAD_SILENCE_PROB) == (0.5, 0.35)   # seuils incohérents : valeurs par défaut
     texte = "\n".join(lignes)
-    assert "« inconnu » inconnu" in texte and "seuil_silence doit être inférieur" in texte
+    assert "seuil_silence doit être inférieur" in texte
+    assert "clé inconnue" not in texte                              # anciens réglages de la routine : ignorés sans message
 
 
 def test_secret_lu_dans_l_environnement(monkeypatch):

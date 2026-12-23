@@ -1,8 +1,9 @@
 """Connecte Athena à ton Google Agenda (LECTURE SEULE), une seule fois. Lance-le avec Connecter-agenda.bat.
+Le plus simple est maintenant de le faire dans Athena : ⚙ Réglages > Clés et services > Agenda Google.
 
-Avant : crée les variables d'environnement ATHENA_GOOGLE_CLIENT_ID et ATHENA_GOOGLE_CLIENT_SECRET (voir le README, section « Agenda Google »).
-Ce script ouvre ton navigateur ; tu te connectes à Google et tu acceptes. La clé de rafraîchissement est enregistrée dans agenda_token.json
-(à côté d'Athena, ignoré par Git). Pour retirer l'accès : compte Google > Sécurité > Applications tierces > Athena > Supprimer l'accès.
+Avant : les clés Google (ID client et code secret) doivent être enregistrées dans Athena (même onglet) ou dans les variables
+ATHENA_GOOGLE_CLIENT_ID et ATHENA_GOOGLE_CLIENT_SECRET. Ce script ouvre ton navigateur ; tu te connectes à Google et tu acceptes.
+L'accès est gardé chiffré dans athena.db (coffre de Windows). Pour le retirer : compte Google > Sécurité > Applications tierces > Athena.
 """
 import os
 import sys

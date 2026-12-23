@@ -3,7 +3,7 @@
 Lancé à la fin de l'installation (installer.ps1), ou plus tard par Configurer.bat. Il pose des questions dans la console, puis écrit :
   - config.toml, section [recherche] : l'adresse et l'utilisateur de SearXNG, et le fournisseur ; section [mails] : la messagerie, et l'adresse
     web de chaque boîte. Les commentaires et les autres réglages sont conservés, et la version d'avant est gardée dans config.toml.bak ;
-  - prefs.json : le micro et la sortie audio (le même fichier que la fenêtre « Audio » d'Athena) ;
+  - la base athena.db : le micro et la sortie audio (le même réglage que la fenêtre « Audio » d'Athena) ;
   - les variables d'environnement de l'utilisateur Windows : mot de passe et clés. JAMAIS dans un fichier, jamais affichés.
 Entrée garde toujours la valeur actuelle : on peut relancer l'assistant sans rien perdre."""
 import contextlib
@@ -136,6 +136,7 @@ def modifier_toml(texte, section, valeurs):
         lignes += ["", f"[{section}]", ""]
         debut = len(lignes) - 2
     fin = next((i for i in range(debut + 1, len(lignes)) if re.match(r"\s*\[[^\]=]+\]\]?\s*(#.*)?$", lignes[i])), len(lignes))
+    ajout = debut + 1                                 # réglages absents : ajoutés en tête de section, dans l'ordre donné
     for cle, valeur in valeurs.items():
         motif = re.compile(rf"""^(\s*{re.escape(cle)}\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]]*\]|[-+]?\d[\d_]*(?:\.\d+)?(?:[eE][-+]?\d+)?|true|false)(\s*(?:#.*)?)$""")
         for i in range(debut + 1, fin):
@@ -144,14 +145,38 @@ def modifier_toml(texte, section, valeurs):
                 lignes[i] = m[1] + toml_texte(valeur) + m[3]
                 break
         else:
-            lignes.insert(debut + 1, f"{cle} = {toml_texte(valeur)}")
-            fin += 1
+            lignes.insert(ajout, f"{cle} = {toml_texte(valeur)}")
+            ajout += 1; fin += 1
     nouveau = "\n".join(lignes)
     attendu = tomllib.loads(texte)                                # copie ; une section « a.b.c » est rangée dans attendu["a"]["b"]["c"]
     place = attendu
     for nom in section.split("."): place = place.setdefault(nom, {})
     place.update(valeurs)
     if tomllib.loads(nouveau) != attendu: raise ValueError("modification de config.toml incertaine")
+    return nouveau
+
+
+def retirer_section(texte, section):
+    """Retire un bloc [section] (ses réglages et ses commentaires) en gardant le reste du fichier. Les commentaires juste avant
+    le bloc suivant restent avec lui. Le résultat est relu : si autre chose a changé, ValueError (rien n'est écrit)."""
+    avant = tomllib.loads(texte)
+    lignes = texte.split("\n")
+    debut = next((i for i, l in enumerate(lignes) if re.match(rf"\s*\[{re.escape(section)}\]\s*(#.*)?$", l)), None)
+    if debut is None: return texte
+    fin = next((i for i in range(debut + 1, len(lignes)) if re.match(r"\s*\[[^\]=]+\]\]?\s*(#.*)?$", lignes[i])), len(lignes))
+    if fin < len(lignes):
+        while fin - 1 > debut and (not lignes[fin - 1].strip() or lignes[fin - 1].lstrip().startswith("#")): fin -= 1
+    while debut > 0 and lignes[debut - 1].lstrip().startswith("#") and not lignes[debut - 1].lstrip("# ").startswith("["):
+        debut -= 1                                    # commentaire collé juste au-dessus du bloc : il part avec lui
+    reste = lignes[:debut] + lignes[fin:]
+    while debut < len(reste) and debut > 0 and not reste[debut - 1].strip() and not reste[debut].strip(): del reste[debut]
+    nouveau = "\n".join(reste)
+    place, noms = avant, section.split(".")
+    for nom in noms[:-1]: place = place.get(nom, {})
+    place.pop(noms[-1], None)
+    def sans_vides(d):                                # [mails.comptes] vidé de sa dernière boîte : la table vide disparaît aussi
+        return {k: sans_vides(v) for k, v in d.items() if not (isinstance(v, dict) and not sans_vides(v))} if isinstance(d, dict) else d
+    if sans_vides(tomllib.loads(nouveau)) != sans_vides(avant): raise ValueError("retrait du bloc de config.toml incertain")
     return nouveau
 
 
@@ -185,6 +210,10 @@ def enregistrer_variable(nom, valeur):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as cle:
         winreg.SetValueEx(cle, nom, 0, winreg.REG_SZ, valeur)
     os.environ[nom] = valeur
+    try:                                             # une ancienne valeur gardée dans Athena (réglages) passerait avant : on la retire
+        import cles
+        cles.delete(nom)
+    except Exception: pass
     try:                                             # prévient l'Explorateur : les programmes lancés ensuite voient la nouvelle valeur
         ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, ctypes.c_wchar_p("Environment"), 0x0002, 2000, None)
     except Exception: pass
@@ -325,7 +354,7 @@ def configurer_recherche():
     if {"brave": brave, "tavily": tavily, "searxng": searx}.get(force): info(f"Réglage fournisseur = \"{force}\" gardé (tu l'as choisi dans config.toml).")
     else: valeurs["fournisseur"] = "mixte" if (brave or tavily) else "auto"
     ecrire_config(valeurs)
-    noms = [n for n, actif in (("Brave", brave), ("Tavily", tavily), ("SearXNG", searx)) if actif]
+    noms = [n for n, actif in (("Tavily", tavily), ("Brave", brave), ("SearXNG", searx)) if actif]
     print()
     if not noms:
         attention("Aucun moteur de recherche : Athena répondra sans chercher sur Internet.")
@@ -404,7 +433,7 @@ def configurer_audio():
             elif volume < 300: attention("Je t'entends, mais faiblement : rapproche-toi, ou monte le volume du micro dans Windows.")
             else: ok("Je t'entends bien.")
         if not oui_non("Choisir un autre micro ?", volume is None or volume < 30): break
-    if engine.save_prefs({**prefs, "audio": {"input": micro, "output": sortie, "confirmed": True}}):
+    if engine.save_prefs({**prefs, "audio": {**actuel, "input": micro, "output": sortie, "confirmed": True}}):   # les volumes réglés (gains) sont gardés
         return micro or "celui de Windows", sortie or "celle de Windows"
     attention("le choix n'a pas pu être enregistré")
     return "non enregistré", "non enregistrée"

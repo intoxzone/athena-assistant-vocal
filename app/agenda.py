@@ -1,7 +1,7 @@
 """Consultation de Google Agenda (LECTURE SEULE) : « j'ai quoi de prévu aujourd'hui / demain / cette semaine ».
 
 - Connexion OAuth « application de bureau » avec le droit calendar.readonly : Athena ne peut ni créer, ni modifier, ni supprimer un événement.
-  Une seule fois : Connecter-agenda.bat (navigateur, tu acceptes) ; ensuite l'autorisation se rafraîchit toute seule.
+  Une seule fois : « Connecter mon agenda Google » dans les réglages, ou Connecter-agenda.bat (navigateur, tu acceptes) ; ensuite l'autorisation se rafraîchit toute seule.
 - La clé de rafraîchissement est dans agenda_token.json (à côté d'Athena, ignoré par Git). Les clés Google (identifiant client et clé secrète)
   sont dans les variables d'environnement ATHENA_GOOGLE_CLIENT_ID et ATHENA_GOOGLE_CLIENT_SECRET, jamais dans un fichier du projet.
 - Google calcule lui-même les rendez-vous qui se répètent (singleEvents=true) : aucune bibliothèque de calendrier n'est nécessaire.
@@ -25,6 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+import cles
+
 TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agenda_token.json")
 SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -39,7 +41,7 @@ MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
 
 class AgendaError(Exception):
     """Lecture de l'agenda impossible : le message (en français, sans clé ni jeton) est affiché tel quel.
-    reconnect=True : l'accès est à renouveler (jamais connecté, autorisation expirée) → l'interface propose le bouton qui lance Connecter-agenda.bat."""
+    reconnect=True : l'accès est à renouveler (jamais connecté, autorisation expirée) → l'interface propose le bouton qui ouvre la connexion."""
     def __init__(self, message, reconnect=False):
         super().__init__(message)
         self.reconnect = reconnect
@@ -51,7 +53,10 @@ class AgendaError(Exception):
 _access = {"token": None, "expires": 0.0}
 
 
-def _load_token():
+TOKEN_NAME = "ATHENA_GOOGLE_AGENDA_TOKEN"          # nom de l'accès dans le coffre des clés (cles.py), chiffré dans athena.db
+
+
+def _token_from_file():
     try:
         with open(TOKEN_PATH, encoding="utf-8") as f:
             data = json.load(f)
@@ -60,11 +65,55 @@ def _load_token():
         return None
 
 
+def _migrate_token_file():
+    """Ancien agenda_token.json (en clair) : chiffré dans athena.db, relu pour vérifier, puis SUPPRIMÉ (c'est un secret :
+    il ne doit pas rester lisible sur le disque). Si quelque chose rate, le fichier est gardé tel quel et sert encore."""
+    if not os.path.isfile(TOKEN_PATH): return
+    data = _token_from_file()
+    if data is None: return                                  # illisible ou vide : laissé tel quel (le diagnostic le signale)
+    try:
+        cles.write(TOKEN_NAME, json.dumps(data))
+        if json.loads(cles.read(TOKEN_NAME) or "null") != data: raise ValueError("relecture différente")
+    except (cles.coffre.CoffreError, cles.db.Error, ValueError) as e:
+        print(f"[Agenda] accès à l'agenda non chiffré ({type(e).__name__}) : agenda_token.json est gardé.")
+        return
+    try:
+        os.remove(TOKEN_PATH)
+        print("[Agenda] accès à l'agenda chiffré dans athena.db ; l'ancien fichier agenda_token.json (en clair) a été supprimé.")
+    except OSError:
+        pass
+
+
+def _load_token():
+    _migrate_token_file()
+    raw = cles.read(TOKEN_NAME)
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict) and data.get("refresh_token"): return data
+        except ValueError:
+            pass
+    return _token_from_file()                                # import impossible : l'ancien fichier sert encore
+
+
 def _save_token(data):
-    tmp = TOKEN_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, TOKEN_PATH)
+    """L'accès est gardé chiffré ; jamais en clair (si le coffre de Windows refuse, AgendaError)."""
+    try:
+        cles.write(TOKEN_NAME, json.dumps(data))
+    except (cles.coffre.CoffreError, cles.db.Error) as e:
+        raise AgendaError(f"impossible d'enregistrer l'accès à l'agenda ({type(e).__name__})")
+    if os.path.isfile(TOKEN_PATH):
+        try: os.remove(TOKEN_PATH)
+        except OSError: pass
+
+
+def disconnect():
+    """Oublie l'accès à l'agenda (Athena ne pourra plus le lire). Pour le retirer aussi chez Google : ton compte Google > Sécurité > Applications tierces."""
+    cles.delete(TOKEN_NAME)
+    if os.path.isfile(TOKEN_PATH):
+        try: os.remove(TOKEN_PATH)
+        except OSError: pass
+    _access["token"], _access["expires"] = None, 0.0
 
 
 def is_connected():
@@ -76,11 +125,11 @@ def access_token(client_id, client_secret):
     if _access["token"] and time.time() < _access["expires"]:
         return _access["token"]
     if not client_id or not client_secret:
-        raise AgendaError("les clés Google ne sont pas définies : crée les variables ATHENA_GOOGLE_CLIENT_ID et ATHENA_GOOGLE_CLIENT_SECRET "
-                          "(setx dans PowerShell), puis lance Connecter-agenda.bat")
+        raise AgendaError("les clés Google ne sont pas définies : ajoute-les dans les réglages (⚙ > Clés et services > Agenda Google), "
+                          "puis clique sur « Connecter mon agenda Google »")
     tok = _load_token()
     if not tok:
-        raise AgendaError("Athena n'est pas encore connectée à Google Agenda : lance Connecter-agenda.bat (une seule fois)", reconnect=True)
+        raise AgendaError("Athena n'est pas encore connectée à Google Agenda : clique sur « Connecter mon agenda Google » dans les réglages (⚙ > Clés et services)", reconnect=True)
     try:
         r = requests.post(TOKEN_URL, timeout=TIMEOUT, data={"client_id": client_id, "client_secret": client_secret,
                                                              "refresh_token": tok["refresh_token"], "grant_type": "refresh_token"})
@@ -90,7 +139,7 @@ def access_token(client_id, client_secret):
         try: err = r.json().get("error", "")
         except ValueError: err = ""
         if err == "invalid_grant":
-            raise AgendaError("l'autorisation de Google a expiré ou a été retirée : relance Connecter-agenda.bat. Si ça revient chaque semaine, "
+            raise AgendaError("l'autorisation de Google a expiré ou a été retirée : reconnecte l'agenda dans les réglages (⚙ > Clés et services). Si ça revient chaque semaine, "
                               "passe ton application « en production » dans la console Google Cloud (écran de consentement OAuth)", reconnect=True)
         if err in ("invalid_client", "unauthorized_client"):
             raise AgendaError("Google refuse les clés (identifiant ou clé secrète faux) : vérifie ATHENA_GOOGLE_CLIENT_ID et ATHENA_GOOGLE_CLIENT_SECRET")
@@ -139,19 +188,19 @@ def connect(client_id, client_secret, log=print, open_browser=True, timeout=240)
         server.handle_request()
     server.server_close()
     if "error" in got: raise AgendaError(f"connexion refusée dans le navigateur ({got['error']})")
-    if "code" not in got: raise AgendaError("pas de réponse du navigateur dans le temps imparti : relance Connecter-agenda.bat")
-    if got.get("state") != state: raise AgendaError("réponse du navigateur invalide (état différent) : relance Connecter-agenda.bat")
+    if "code" not in got: raise AgendaError("pas de réponse du navigateur dans le temps imparti : reconnecte l'agenda dans les réglages (⚙ > Clés et services)")
+    if got.get("state") != state: raise AgendaError("réponse du navigateur invalide (état différent) : reconnecte l'agenda dans les réglages (⚙ > Clés et services)")
     try:
         r = requests.post(TOKEN_URL, timeout=TIMEOUT, data={"client_id": client_id, "client_secret": client_secret, "code": got["code"], "redirect_uri": redirect,
                                                              "grant_type": "authorization_code", "code_verifier": verifier})
     except requests.exceptions.RequestException:
         raise AgendaError("Google est injoignable (connexion internet ?)")
     if r.status_code != 200:
-        raise AgendaError("Google a refusé le code de connexion : vérifie l'identifiant et la clé secrète, puis relance Connecter-agenda.bat")
+        raise AgendaError("Google a refusé le code de connexion : vérifie l'identifiant et la clé secrète, puis reconnecte l'agenda dans les réglages (⚙ > Clés et services)")
     data = r.json()
     if not data.get("refresh_token"):
         raise AgendaError("Google n'a pas donné de clé de rafraîchissement : retire l'accès d'Athena dans ton compte Google (Sécurité > Applications "
-                          "tierces), puis relance Connecter-agenda.bat")
+                          "tierces), puis reconnecte l'agenda dans les réglages (⚙ > Clés et services)")
     _save_token({"refresh_token": data["refresh_token"], "scope": data.get("scope", SCOPE), "created": int(time.time())})
     _access["token"], _access["expires"] = data.get("access_token"), time.time() + max(60, int(data.get("expires_in", 3600)) - 120)
     return len(list_calendars(client_id, client_secret))

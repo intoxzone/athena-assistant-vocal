@@ -40,7 +40,7 @@ def test_verification():
 
 def test_enregistrer_et_relire(tmp_path):
     chemin = str(tmp_path / "routines.json")
-    assert routines.load(chemin) is None                     # pas de fichier : le moteur prend config.toml
+    assert routines.load(chemin) is None                     # rien encore : le moteur écrira la routine d'exemple
     assert routines.save([MATIN, SOIR], chemin) == []
     assert [r["nom"] for r in routines.load(chemin)] == ["Routine du matin", "Routine du soir"]
     assert routines.save([], chemin) == []                    # on peut tout supprimer (19/12/2026)
@@ -103,3 +103,31 @@ def test_rapport_lit_les_valeurs_de_config_sans_le_moteur(diagnostic, monkeypatc
     diagnostic.secrets_de_la_config()
     propre = diagnostic.masquer("recherche.secret.fr imap.secret.fr pseudo moi@secret.fr")
     assert "secret" not in propre and "pseudo" not in propre
+
+
+def test_diagnostic_base_sans_contenu_ni_ecriture(diagnostic, monkeypatch, tmp_path):
+    """La section « Données d'Athena » donne des nombres, jamais de contenu, et n'écrit rien dans la base."""
+    import db, history
+    s = history.HistoryStore(str(tmp_path / "h.json"))
+    cid = s.add_turn(None, "résume mes mails", "Facture EDF de 84,20 €", private=True, keep_private=True)
+    s.add_turn(cid, "et demain ?", "Pluie à Lyon.")
+    db.close()
+    monkeypatch.setattr(diagnostic, "HERE", os.path.dirname(db.DB_PATH))
+    monkeypatch.setattr(diagnostic, "DB_FILE", db.DB_PATH)
+    avant = os.path.getmtime(db.DB_PATH), sorted(os.listdir(os.path.dirname(db.DB_PATH)))
+    r = diagnostic.Rapport()
+    diagnostic.verifier_base(r)
+    lignes = [t for _, ls in r.sections for _, t, _ in ls]
+    assert any("Discussions : 1 (2 échanges, dont 1 privés chiffrés)" in t for t in lignes), lignes
+    assert not any(x in " ".join(lignes) for x in ("EDF", "Lyon", "mails"))
+    assert (os.path.getmtime(db.DB_PATH), sorted(os.listdir(os.path.dirname(db.DB_PATH)))) == avant    # rien écrit, aucun fichier créé
+
+
+def test_diagnostic_base_absente(diagnostic, monkeypatch, tmp_path):
+    (tmp_path / "prefs.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(diagnostic, "HERE", str(tmp_path))
+    monkeypatch.setattr(diagnostic, "DB_FILE", str(tmp_path / "athena.db"))
+    r = diagnostic.Rapport()
+    diagnostic.verifier_base(r)
+    lignes = " ".join(t for _, ls in r.sections for _, t, _ in ls)
+    assert "pas encore créée" in lignes and "prefs.json" in lignes and not (tmp_path / "athena.db").exists()

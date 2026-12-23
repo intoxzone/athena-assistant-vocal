@@ -75,13 +75,3 @@ def test_ville_config_absente_ou_abimee(engine, monkeypatch, tmp_path):
             assert False, mauvais
         except ValueError:
             pass
-
-
-def test_ouverture_agrandie(engine, monkeypatch, tmp_path):
-    cfg = tmp_path / "config.toml"
-    cfg.write_text('[affichage]\nagrandie = true   # choix\ntaille_fenetre = 73\n', encoding="utf-8")
-    monkeypatch.setattr(engine, "CONFIG_PATH", str(cfg))
-    monkeypatch.setattr(engine, "WINDOW_MAXIMIZED", True); monkeypatch.setattr(engine.config, "WINDOW_MAXIMIZED", True)
-    assert engine.set_window_maximized(False) is True
-    assert tomllib.loads(cfg.read_text(encoding="utf-8")) == {"affichage": {"agrandie": False, "taille_fenetre": 73}}
-    assert "# choix" in cfg.read_text(encoding="utf-8") and engine.WINDOW_MAXIMIZED is False and engine.config.WINDOW_MAXIMIZED is False

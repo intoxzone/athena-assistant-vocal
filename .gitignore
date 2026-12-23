@@ -58,3 +58,12 @@ routines.json.bad
 usage.json
 usage.json.tmp
 usage.json.bad
+
+# Base de données locale (remplace les fichiers JSON personnels) et anciens fichiers importés
+athena.db
+athena.db-wal
+athena.db-shm
+athena.db.bad-*
+*.json.migre
+# Installateur fabriqué par installateur\construire.ps1
+app/installateur/sortie/

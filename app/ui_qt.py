@@ -6,14 +6,15 @@ import datetime
 import math
 import os
 import queue
+import re
 import sys
 import threading
 import time
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QConicalGradient, QDesktopServices, QLinearGradient, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget,
+from PySide6.QtGui import QColor, QConicalGradient, QDesktopServices, QFontMetrics, QLinearGradient, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QVBoxLayout, QWidget, QLabel)
 
 import engine
@@ -23,6 +24,11 @@ import documents
 import reminders
 import veille
 import routines as routines_mod
+import audio
+import numpy as np
+import ui_services
+import ui_maj
+import maj
 from qtkit import *          # palette, icônes, Box, Clickable, Text…  (voir qtkit.py)
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
@@ -43,16 +49,6 @@ NOTE_TEXTS = {"memoire": "Réponse de mémoire, non vérifiée : elle peut conte
 
 def open_url(url):
     if str(url).lower().startswith(("http://", "https://")): QDesktopServices.openUrl(QUrl(url))
-
-
-def vlay(widget, margins=(0, 0, 0, 0), spacing=0):
-    l = QVBoxLayout(widget); l.setContentsMargins(*margins); l.setSpacing(spacing)
-    return l
-
-
-def hlay(widget, margins=(0, 0, 0, 0), spacing=0):
-    l = QHBoxLayout(widget); l.setContentsMargins(*margins); l.setSpacing(spacing)
-    return l
 
 
 def pill_button(icon, label, strong=False, size=13, pad=(12, 7)):
@@ -94,6 +90,11 @@ class DropOverlay(QWidget):
         p.drawText(self.rect().adjusted(0, 50, 0, 50), Qt.AlignCenter, "PDF, Word, Excel, PowerPoint, OpenDocument, texte")
 
 
+def athena_version():
+    """« 0.12.1 bêta » (badge du README, voir maj.installed_version) ; "" si introuvable (on n'affiche alors rien)."""
+    return maj.installed_version()
+
+
 class LoadingOverlay(QWidget):
     """Écran de chargement : voile gris par-dessus l'interface (rendue inaccessible) et icône d'Athena qui pulse au centre,
     l'étape en cours en dessous. Affiché au démarrage (modèle) et au 1er micro (voix), retiré en fondu."""
@@ -104,7 +105,7 @@ class LoadingOverlay(QWidget):
     def __init__(self, parent, icon_path):
         super().__init__(parent)
         self.pix = QPixmap(icon_path) if icon_path and os.path.isfile(icon_path) else QPixmap()
-        self.kind, self.text = None, ""
+        self.kind, self.text, self.top = None, "", ""          # top : petite ligne au-dessus du logo (version d'Athena)
         self.opacity, self._fade_to, self._fade_from, self._fade_t0 = 0.0, 0.0, 0.0, 0.0
         self.shown_at, self._t0 = 0.0, time.monotonic()
         self._hide_timer = QTimer(self); self._hide_timer.setSingleShot(True); self._hide_timer.timeout.connect(self._fade_out)
@@ -115,10 +116,10 @@ class LoadingOverlay(QWidget):
     @property
     def active(self): return self.kind is not None
 
-    def start(self, kind, text, fade_in=False):
+    def start(self, kind, text, fade_in=False, top=""):
         """Montre l'écran (ou change seulement son texte s'il est déjà là)."""
         self._hide_timer.stop()
-        self.text = text
+        self.text, self.top = text, top
         if self.kind is None or self._fade_to == 0.0:
             self.shown_at = time.monotonic()
             if not self.isVisible(): self.opacity = 0.0 if fade_in else 1.0
@@ -174,14 +175,23 @@ class LoadingOverlay(QWidget):
         base = max(64, min(120, min(self.width(), self.height()) // 6))
         p.setFont(make_font(15, 500))
         fm = p.fontMetrics()
-        text_h = fm.height() if self.text else 0
-        text_w = fm.horizontalAdvance(self.text) if self.text else 0
+        lines = self.text.split("\n") if self.text else []                     # « Chargement du modèle… » puis le nom du modèle dessous
+        line_h = fm.height()
+        text_h = line_h * len(lines)
+        text_w = max((fm.horizontalAdvance(l) for l in lines), default=0)
         icon_r, gap = base * 1.04 / 2, 16                                     # rayon de l'icône au plus fort de la pulsation
-        block_h = 2 * icon_r + (gap + text_h if self.text else 0)             # icône + message, centrés ensemble dans le rond
-        radius = max(block_h / 2 + 42, math.hypot(text_w / 2 + 28, block_h / 2 + 18), base * 1.15)    # l'arc qui tourne reste hors du texte
+        below = icon_r + (gap + text_h if self.text else 0)                   # le logo est AU CENTRE du rond, le message sous lui
+        top_font = make_font(13, 600)
+        top_fm = QFontMetrics(top_font)
+        top_h = top_fm.height() if self.top else 0
+        top_w = top_fm.horizontalAdvance(self.top) if self.top else 0
+        above = icon_r + gap + top_h if self.top else 0                       # la version, au-dessus du logo
+        # rayon assez grand pour que la ligne la plus éloignée du centre (corde la plus courte) tienne en entier :
+        # corde utile = 2 × √((R − 16)² − distance²) − 36 ≥ largeur du texte (+ 8 px de marge), l'arc reste hors du texte
+        radius = max(below + 30, above + 30, 16 + math.hypot(max(text_w, top_w) / 2 + 22, max(below, above)), base * 1.15)
         radius = min(radius, min(self.width(), self.height()) / 2 - 44)
         cx, cy0 = self.width() / 2, self.height() / 2
-        cy = cy0 - block_h / 2 + icon_r                                        # centre de l'icône
+        cy = cy0                                                               # centre de l'icône = centre du rond
         p.setOpacity(o)
         now = time.monotonic() - self._t0
         accent = QColor(ACCENT)
@@ -217,26 +227,21 @@ class LoadingOverlay(QWidget):
             p.drawPixmap(QRectF(cx - size / 2, cy - size / 2, size, size), self.pix, QRectF(self.pix.rect()))
         else:                                                                  # icône introuvable : un rond orange
             p.setPen(Qt.NoPen); p.setBrush(accent); p.drawEllipse(QRectF(cx - size / 4, cy - size / 4, size / 2, size / 2))
-        if self.text:
-            p.setPen(QColor(TEXT_2))
-            ty = cy0 + block_h / 2 - text_h                                    # haut du message
-            depth = max(abs(ty - cy0), abs(ty + text_h - cy0))                 # largeur dispo = corde du rond à cette hauteur
+        if self.top:                                                           # version d'Athena au-dessus du logo
+            ty = cy0 - icon_r - gap - top_h
+            chord = 2 * math.sqrt(max(0.0, (radius - 16) ** 2 - (cy0 - ty) ** 2)) - 36
+            p.setFont(top_font); p.setPen(QColor(TEXT_2))
+            r = QRectF(cx - chord / 2, ty, chord, top_h)
+            p.drawText(r, Qt.AlignCenter, top_fm.elidedText(self.top, Qt.ElideRight, int(r.width())))
+            p.setFont(make_font(15, 500))
+        top = cy0 + icon_r + gap                                               # haut du message, sous le logo
+        for i, line in enumerate(lines):
+            p.setPen(QColor(TEXT_2 if i == 0 else TEXT))                       # 2e ligne (nom du modèle) un peu plus claire
+            ty = top + i * line_h
+            depth = max(abs(ty - cy0), abs(ty + line_h - cy0))                 # largeur dispo = corde du rond à cette hauteur
             chord = 2 * math.sqrt(max(0.0, (radius - 16) ** 2 - depth * depth)) - 36
-            r = QRectF(cx - chord / 2, ty, chord, text_h)
-            p.drawText(r, Qt.AlignCenter, fm.elidedText(self.text, Qt.ElideRight, int(r.width())))
-
-
-class ProgressBar(QWidget):
-    """Barre de progression fine (téléchargement d'un modèle)."""
-    def __init__(self):
-        super().__init__(); self.value = 0.0; self.setFixedHeight(6)
-    def set_value(self, v):
-        self.value = max(0.0, min(1.0, float(v))); self.update()
-    def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setPen(Qt.NoPen)
-        r = QRectF(self.rect()); p.setBrush(QColor(BORDER)); p.drawRoundedRect(r, 3, 3)
-        if self.value > 0:
-            p.setBrush(QColor(ACCENT)); p.drawRoundedRect(QRectF(0, 0, max(6.0, r.width() * self.value), r.height()), 3, 3)
+            r = QRectF(cx - chord / 2, ty, chord, line_h)
+            p.drawText(r, Qt.AlignCenter, fm.elidedText(line, Qt.ElideRight, int(r.width())))
 
 
 def _go(octets):
@@ -254,6 +259,121 @@ class ClickOverlay(QWidget):
     def mousePressEvent(self, e): self.clicked.emit()
 
 
+def reminder_popup_info(data):
+    """Message « reminder » du moteur → (icône, titre, texte du rappel ou "", heure prévue ou "", type, texte de la conversation).
+    Le moteur envoie un dictionnaire {text, kind, label, due, late} ; une simple chaîne (ancien format) reste acceptée."""
+    if isinstance(data, str): return "alarm_outlined", "Rappel", data[:300], "", "rappel", data[:500]
+    if not isinstance(data, dict): return None
+    kind = data.get("kind") if data.get("kind") in ("minuteur", "rappel", "reveil") else "rappel"
+    label = " ".join(str(data.get("label") or "").split())[:300]
+    late = bool(data.get("late"))
+    chat = str(data.get("text") or label or "Rappel")[:500]
+    if kind == "minuteur":
+        icon, title = "timer_outlined", "Minuteur terminé"
+        body = label[:1].upper() + label[1:]
+    elif kind == "reveil":
+        icon, title = "alarm", "Réveil manqué" if late else "Réveil"
+        body = "" if engine.normalize_text(label) in ("", "reveil") else label[:1].upper() + label[1:]
+    else:
+        icon, title = "alarm_outlined", "Rappel manqué" if late else "Rappel"
+        body = "" if engine.normalize_text(label) in ("", "rappel") else label[:1].upper() + label[1:]
+    when = ""
+    try:
+        due = datetime.datetime.fromtimestamp(float(data.get("due")))
+        day = "" if due.date() == datetime.date.today() else f"le {due.day}/{due.month:02d} "
+        when = f"Prévu {day}à {reminders.hour_fr(due)}" + (" : Athena était fermée à ce moment-là." if late else "")
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return icon, title, body, when, kind, chat
+
+
+class ReminderPopup(QWidget):
+    """Fenêtre d'un rappel qui sonne : voile sombre par-dessus TOUTE la fenêtre (même l'écran de chargement), boîte au centre avec
+    un bloc par rappel (icône, titre, texte, heure prévue) et un bouton « Fermer » (ou Échap, ou Entrée). Un clic à côté ne la ferme
+    pas : on ne doit pas rater un rappel. Plusieurs rappels à la fois s'empilent dans la même boîte."""
+    MAX_SHOWN = 5
+
+    def __init__(self, parent):
+        super().__init__(parent); self.hide()
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.count = 0
+        ml = vlay(self); ml.addStretch(1)
+        self.box = ModalBox(bg=PANEL, border=ACCENT, radius=16); self.box.setFixedWidth(440)
+        bl = vlay(self.box, (24, 22, 24, 22), 16)
+        self.list_w = QWidget(); self.list_l = vlay(self.list_w, (0, 0, 0, 0), 14); bl.addWidget(self.list_w)
+        self.more = Text("", 13, TEXT_2); self.more.hide(); bl.addWidget(self.more)
+        self.close_btn = Clickable(bg=ACCENT, radius=20); self.close_btn.setFixedHeight(40)
+        hlay(self.close_btn, (30, 0, 30, 0)).addWidget(Text("Fermer", 15, ON_ACCENT, 600))
+        self.close_btn.clicked.connect(self.close_popup)
+        bl.addWidget(row(None, self.close_btn, None, spacing=0))
+        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.box); cl.addStretch(1)
+        ml.addWidget(center); ml.addStretch(1)
+
+    def paintEvent(self, _):
+        QPainter(self).fillRect(self.rect(), QColor(18, 19, 21, 170))
+
+    def mousePressEvent(self, e): e.accept()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space): self.close_popup()
+        else: super().keyPressEvent(e)
+
+    def add(self, icon, title, body, when):
+        """Ajoute un rappel (le plus récent en haut) ; au-delà de MAX_SHOWN, une ligne « et N autres »."""
+        self.count += 1
+        if self.count > self.MAX_SHOWN:
+            n = self.count - self.MAX_SHOWN
+            self.more.setText(f"… et {n} autre{'s' if n > 1 else ''} rappel{'s' if n > 1 else ''} (voir la conversation)."); self.more.show()
+            return
+        w = QWidget(); c = vlay(w, (0, 0, 0, 0), 4)                  # tout centré : icône au-dessus, puis titre, texte, heure
+        c.addWidget(Icon(icon, 32, ACCENT), 0, Qt.AlignHCenter); c.addSpacing(4)
+        c.addWidget(Text(title, 18, TEXT, 600, wrap=True, align=Qt.AlignHCenter))
+        if body: c.addWidget(Text(body, 15, TEXT, sel=True, wrap=True, align=Qt.AlignHCenter))
+        if when: c.addWidget(Text(when, 13, TEXT_2, wrap=True, align=Qt.AlignHCenter))
+        if self.list_l.count():
+            sep = Box(bg=BORDER); sep.setFixedHeight(1); self.list_l.insertWidget(0, sep)
+        self.list_l.insertWidget(0, w)
+
+    def show_over(self, geometry):
+        self.setGeometry(geometry); self.show(); self.raise_(); self.setFocus()
+
+    def close_popup(self):
+        self.hide(); self.count = 0; self.more.hide()
+        while self.list_l.count():
+            it = self.list_l.takeAt(0); w = it.widget()
+            if w is not None: w.setParent(None); w.deleteLater()
+
+
+class LevelMeter(QWidget):
+    """Barre de niveau du micro (de -60 à 0 dB) : grise = trop faible, verte = bon niveau, rouge = trop fort (le son sature)."""
+    LOW, HIGH, FLOOR = -34.0, -6.0, -60.0
+    GOOD, BAD = VEILLE_FIT_COLORS["ok"], VEILLE_FIT_COLORS["no"]
+
+    def __init__(self):
+        super().__init__(); self.setFixedHeight(16)
+        self.level, self.peak, self.clip = self.FLOOR, self.FLOOR, False
+
+    def set_level(self, level, peak, clip):
+        self.level, self.peak, self.clip = level, peak, clip; self.update()
+
+    def zone(self, db, clip=False):
+        return "haut" if clip or db >= self.HIGH else "bon" if db >= self.LOW else "bas"
+
+    def _x(self, db):
+        return (min(0.0, max(self.FLOOR, db)) - self.FLOOR) / -self.FLOOR * self.width()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()); path = QPainterPath(); path.addRoundedRect(r, r.height() / 2, r.height() / 2); p.setClipPath(path)
+        p.fillRect(r, QColor(SURFACE_2))
+        for a, b_, col in ((self.LOW, self.HIGH, self.GOOD), (self.HIGH, 0.0, self.BAD)):          # zones repères, très pâles
+            c = QColor(col); c.setAlpha(45); p.fillRect(QRectF(self._x(a), 0, self._x(b_) - self._x(a), r.height()), c)
+        z = self.zone(self.level, self.clip)
+        p.fillRect(QRectF(0, 0, self._x(self.level), r.height()), QColor({"haut": self.BAD, "bon": self.GOOD, "bas": DOT_OFF}[z]))
+        if self.peak > self.FLOOR + 1:
+            p.setPen(QPen(QColor(255, 255, 255, 190), 2)); x = self._x(self.peak); p.drawLine(int(x), 2, int(x), int(r.height()) - 2)
+
+
 class ClearOverlay(ClickOverlay):
     """Calque invisible plein écran (derrière le menu des rappels) : un clic n'importe où ailleurs ferme le menu."""
     def paintEvent(self, _): pass
@@ -264,13 +384,21 @@ class FlowInner(QWidget):
     def minimumSizeHint(self): return QSize(0, 0)
 
 
+class ListInner(QWidget):
+    """Contenu d'une liste qui défile (discussions de la barre de gauche) : il ne se tasse JAMAIS sous la hauteur de ses lignes
+    (constat du 23/12/2026 : avec FlowInner, minimum 0, les lignes s'écrasaient les unes sur les autres au lieu de faire défiler)."""
+    def minimumSizeHint(self):
+        lay = self.layout()
+        return QSize(0, lay.sizeHint().height() if lay else 0)
+
+
 def _mouse_down():
     """Bouton gauche enfoncé ? (demandé à Windows : pendant le déplacement d'une fenêtre, Qt ne le sait pas)"""
     try: return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
     except Exception: return False
 
 
-class AthenaWindow(QMainWindow):
+class AthenaWindow(ui_services.ServicesMixin, ui_services.OnboardingMixin, ui_maj.AboutMixin, QMainWindow):
     quit_ready = Signal()
 
     def __init__(self, store=None):
@@ -312,6 +440,7 @@ class AthenaWindow(QMainWindow):
         self.sidebar_open = bool(ui_prefs.get("sidebar", True))
         self.show_tokens = bool(ui_prefs.get("tokens", True))
         self.show_brave = bool(ui_prefs.get("brave", True))
+        self.show_tavily = bool(ui_prefs.get("tavily", self.show_brave))   # réglage séparé ; avant, « brave » valait pour les deux
         self.brave_state = {"info": None, "tavily": None, "avail": 99999}
         self.doc_state = {"name": None}
 
@@ -319,6 +448,8 @@ class AthenaWindow(QMainWindow):
         self.load_overlay = LoadingOverlay(self, os.path.join(ASSETS_DIR, "athena-qt.png"))
         self.load_overlay.closed = self._loading_closed
         self.load_overlay.fading = lambda: self._welcome_visible(True)      # l'accueil réapparaît sous le voile qui s'efface
+        self._build_onboarding()                             # accueil du premier lancement (au-dessus du chargement : on règle pendant qu'il charge)
+        self.rem_popup = ReminderPopup(self)                 # fenêtre d'un rappel qui sonne : au-dessus de tout, même du chargement
         self.quit_ready.connect(self._finish_close)
         self.callbacks = {
             "on_status": lambda t: self.ui_queue.put(("status", t)), "on_user_text": lambda t: self.ui_queue.put(("user_text", t)),
@@ -342,6 +473,8 @@ class AthenaWindow(QMainWindow):
         """Démarre Athena toute seule (plus de bouton « Démarrer ») et les vérifications discrètes."""
         self.start_ia()
         threading.Thread(target=engine.prepare_mail_icons, daemon=True).start()
+        QTimer.singleShot(300, self.maybe_show_onboarding)          # premier lancement : accueil en 4 écrans (une seule fois)
+        self.init_updates()                                          # mise à jour : état connu, puis vérification (une fois par jour)
 
     # ================================================================== taille de la fenêtre
     def place_on_screen(self, screen, center=True):
@@ -384,10 +517,23 @@ class AthenaWindow(QMainWindow):
         # ---------- barre latérale
         self.sidebar = Box(bg=PANEL); self.sidebar.setFixedWidth(SIDEBAR_W)
         sl = vlay(self.sidebar, (14, 16, 10, 14), 12)
+        # nom d'Athena + bouton ☰ en haut de la barre (sur la ligne de l'en-tête) ; barre masquée : ils passent dans l'en-tête
+        self.side_brand = QWidget(); sbl = hlay(self.side_brand, (8, 0, 0, 0), 10)
+        sbl.addWidget(Dot(12, ACCENT)); sbl.addWidget(Text("Athena", 18, TEXT, 600)); sbl.addStretch(1)
+        self.side_menu_btn = IconButton("menu", 22, TEXT_2, 40, "Masquer les discussions"); self.side_menu_btn.clicked.connect(self.toggle_sidebar)
+        sbl.addWidget(self.side_menu_btn)
+        sl.addWidget(self.side_brand)
         # compteur de tokens, tout en haut, séparé des discussions par un fin filet orange
         self.tokens_area = QWidget(); tal = vlay(self.tokens_area, (0, 0, 0, 2), 14)
-        self.tokens_box, self.tok_dot, self.tok_count, self.tok_detail = self._stat_box("Génération", 0, "Tokens générés par l'IA (masquable dans ⚙)")
+        self.tokens_box, self.tok_dot, self.tok_count, self.tok_detail = self._stat_box("Discussion", 0, "Tokens générés par l'IA dans la discussion ouverte (masquable dans ⚙)")
         self.tok_count.setText("0 tokens"); self.tok_detail.setText("Aucune réponse pour l'instant")
+        # total de tout ce que l'IA a généré, gardé d'un lancement à l'autre (prefs.json, clé « stats »)
+        # (la ligne du dessus = dernière génération)
+        self.tok_total, self.tok_since = self._load_token_total()
+        self.tok_pending, self.tok_saved = 0, self.tok_total
+        self.conv_tok_pending = 0          # tokens d'une discussion pas encore enregistrée (1re réponse en cours)
+        self.tok_total_label = Text("", 12, TEXT_2); self.tokens_box.layout().addWidget(self.tok_total_label)
+        self._show_token_total()
         self.tokens_line = Box(bg="#73" + ACCENT.lstrip("#")); self.tokens_line.setFixedHeight(1)      # orange à 45 % : discret
         tal.addWidget(self.tokens_box); tal.addWidget(self.tokens_line)
         self.tokens_area.setVisible(self.show_tokens); sl.addWidget(self.tokens_area)
@@ -399,7 +545,7 @@ class AthenaWindow(QMainWindow):
         self.new_chat_btn.clicked.connect(self.new_conversation)
         sl.addWidget(self.new_chat_btn)
         self.side_scroll = self._scroll_area()
-        self.side_inner = FlowInner(); self.side_lay = vlay(self.side_inner, (0, 0, 0, 0), 4); self.side_lay.addStretch(1)
+        self.side_inner = ListInner(); self.side_lay = vlay(self.side_inner, (0, 0, 0, 0), 4); self.side_lay.addStretch(1)
         self.side_scroll.setWidget(self.side_inner)
         sl.addWidget(self.side_scroll, 1)
         sl.addWidget(Text(f"Les discussions non épinglées sont supprimées après {history.RETENTION_DAYS} jours sans activité. Épingle-les pour les garder.",
@@ -412,22 +558,26 @@ class AthenaWindow(QMainWindow):
         outer.addWidget(right, 1)
 
         # ---------- en-tête
-        header = QWidget(); hl = hlay(header, (24, 12, 24, 12), 12)
-        self.sidebar_btn = IconButton("menu", 22, TEXT_2, 40, "Afficher / masquer les discussions"); self.sidebar_btn.clicked.connect(self.toggle_sidebar)
-        hl.addWidget(self.sidebar_btn)
-        brand = QWidget(); bl = hlay(brand, (0, 0, 0, 0), 10)
-        bl.addWidget(Dot(12, ACCENT)); bl.addWidget(Text("Athena", 18, TEXT, 600))
+        header = QWidget(); hl = hlay(header, (24, 12, 24, 12), 12); self.header = header
+        # ☰ + « Athena » dans l'en-tête seulement quand la barre des discussions est masquée (sinon ils sont en haut de la barre)
+        self.head_brand = QWidget(); hbl = hlay(self.head_brand, (0, 0, 6, 0), 10)
+        self.sidebar_btn = IconButton("menu", 22, TEXT_2, 40, "Afficher les discussions"); self.sidebar_btn.clicked.connect(self.toggle_sidebar)
+        hbl.addWidget(self.sidebar_btn); hbl.addWidget(Dot(12, ACCENT)); hbl.addWidget(Text("Athena", 18, TEXT, 600))
+        self.head_brand.setVisible(not self.sidebar_open)
+        hl.addWidget(self.head_brand)
+        brand = QWidget(); bl = hlay(brand, (0, 0, 0, 0), 10)          # encarts Brave et Tavily, à gauche de l'en-tête
         self.brave_box, self.brave_dot, self.brave_count, self.brave_detail = self._stat_box("Brave", 14, "")
         self.tavily_box, self.tavily_dot, self.tavily_count, self.tavily_detail = self._stat_box("Tavily", 8, "")
         self.brave_box.setVisible(False); self.tavily_box.setVisible(False)
-        bl.addSpacing(4); bl.addWidget(self.brave_box); bl.addWidget(self.tavily_box); bl.addStretch(1)
+        bl.addWidget(self.brave_box); bl.addWidget(self.tavily_box); bl.addStretch(1)
         hl.addWidget(brand, 1)
+        self.build_update_pill(hl)              # pastille « Mise à jour » (cachée tant qu'aucune nouvelle version n'est connue)
         # pastille « Routines » (menu déroulant : lancer, modifier, créer)
         self.rtm_items = []
         self.rtm_pill = Clickable(bg=SURFACE, radius=18); self.rtm_pill.setFixedHeight(36)
         self.rtm_pill.setToolTip("Tes routines : clique pour en lancer une, la modifier ou en créer une")
         ml_ = hlay(self.rtm_pill, (12, 0, 12, 0), 8)
-        ml_.addWidget(Icon("event_repeat", 18, ACCENT)); ml_.addWidget(Text("Routines", 14, TEXT))
+        self.rtm_label = Text("Routines", 14, TEXT); ml_.addWidget(Icon("event_repeat", 18, ACCENT)); ml_.addWidget(self.rtm_label)
         self.rtm_count = Box(bg=ACCENT, radius=9); self.rtm_count.setFixedHeight(18)
         self.rtm_count_text = Text("0", 11, ON_ACCENT, 700, align=Qt.AlignCenter)
         hlay(self.rtm_count, (6, 0, 6, 0)).addWidget(self.rtm_count_text)
@@ -440,7 +590,7 @@ class AthenaWindow(QMainWindow):
         self.rem_pill = Clickable(bg=SURFACE, radius=18); self.rem_pill.setFixedHeight(36)
         self.rem_pill.setToolTip("Rappels, minuteurs et réveils en cours : clique pour les voir, les modifier ou les supprimer")
         rl_ = hlay(self.rem_pill, (12, 0, 12, 0), 8)
-        rl_.addWidget(Icon("alarm_outlined", 18, ACCENT)); rl_.addWidget(Text("Rappels", 14, TEXT))
+        self.rem_label = Text("Rappels", 14, TEXT); rl_.addWidget(Icon("alarm_outlined", 18, ACCENT)); rl_.addWidget(self.rem_label)
         self.rem_count = Box(bg=ACCENT, radius=9); self.rem_count.setFixedHeight(18)
         self.rem_count_text = Text("0", 11, ON_ACCENT, 700, align=Qt.AlignCenter)
         hlay(self.rem_count, (6, 0, 6, 0)).addWidget(self.rem_count_text)
@@ -455,7 +605,7 @@ class AthenaWindow(QMainWindow):
         self.status_label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred); self.status_label.setMinimumWidth(50)   # se raccourcit (« … ») si la place manque
         sp.addWidget(self.status_dot); sp.addWidget(self.status_label)
         hl.addWidget(self.status_pill)
-        self.settings_btn = IconButton("settings", 22, TEXT_2, 40, "Réglages"); self.settings_btn.clicked.connect(self.open_settings)
+        self.settings_btn = IconButton("settings", 22, TEXT_2, 40, "Réglages"); self.settings_btn.clicked.connect(lambda: self.open_settings())
         hl.addWidget(self.settings_btn)
         self.run_btn = Clickable(bg=ACCENT, radius=22); self.run_btn.setFixedHeight(44)
         rb = hlay(self.run_btn, (20, 0, 20, 0), 8)
@@ -525,13 +675,13 @@ class AthenaWindow(QMainWindow):
 
         # ---------- calques : glisser-déposer, réglages, fenêtre Audio
         self.drop_overlay = DropOverlay(root)
-        self.scrim = ClickOverlay(root); self.scrim.clicked.connect(self.close_settings)
         self._build_settings(root)
         self._build_audio_modal(root)
         self._build_routines_modal(root)
         self._build_reminders(root)
         self._build_routines_menu(root)
         QShortcut(QKeySequence.Paste, self, activated=self.paste_files)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.on_escape)
 
     def _scroll_area(self):
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QScrollArea.NoFrame)
@@ -565,52 +715,384 @@ class AthenaWindow(QMainWindow):
         lay.addWidget(top); lay.addWidget(detail)
         return box, dot, count, detail
 
+    # ---------- fenêtre « Réglages » (⚙) : onglets à gauche, contenu de l'onglet à droite
+    ST_TABS = (("audio", "headset_mic", "Audio"), ("lieu", "place_outlined", "Lieu"), ("modele", "memory", "Modèle"),
+               ("services", "vpn_key", "Clés et services"), ("routines", "event_repeat", "Routines"), ("affichage", "desktop_windows", "Affichage"),
+               ("apropos", "info_outline", "À propos"))
+    ST_TITLES = {"audio": "Audio", "lieu": "Ma ville", "modele": "Modèle de langage", "services": "Clés et services", "routines": "Mes routines",
+                 "affichage": "Affichage", "apropos": "À propos d'Athena"}
+
     def _build_settings(self, root):
-        self.panel = Box(bg=PANEL, border=BORDER, sides="l", radius=0); self.panel.setParent(root); self.panel.setFixedWidth(360); self.panel.hide()
-        self.panel_scroll = self._scroll_area()                 # défile si la fenêtre est trop basse pour tout montrer
-        self.panel_inner = FlowInner(); pl = vlay(self.panel_inner, (24, 18, 18, 18), 15)
-        self.panel_scroll.setWidget(self.panel_inner); vlay(self.panel, (0, 0, 2, 0), 0).addWidget(self.panel_scroll)
-        head = QWidget(); hh = hlay(head); hh.addWidget(Text("Réglages", 20, TEXT, 600)); hh.addStretch(1)
-        close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_settings); hh.addWidget(close)
-        pl.addWidget(head)
-        pl.addWidget(Text("AUDIO", 13, TEXT_2, 600))
-        card = Box(bg=SURFACE, border=BORDER, radius=14); cl = vlay(card, (16, 16, 16, 16), 4)
-        self.audio_in_text, self.audio_out_text = Text("", 14, TEXT, wrap=True), Text("", 14, TEXT, wrap=True)
-        for w in (Text("Micro", 12, TEXT_2), self.audio_in_text, Text("Sortie audio", 12, TEXT_2), self.audio_out_text): cl.addWidget(w)
-        pl.addWidget(card)
-        self.audio_edit_btn = Clickable(border="#5A5F67", radius=22); self.audio_edit_btn.setFixedHeight(44)
-        hlay(self.audio_edit_btn, (20, 0, 20, 0)).addWidget(Text("Modifier", 15, TEXT, 600))
-        self.audio_edit_btn.clicked.connect(lambda: self.open_audio_dialog(self.apply_audio_change))
-        pl.addWidget(row(self.audio_edit_btn, None))
-        self.audio_note = Text("", 13, TEXT_2, wrap=True); pl.addWidget(self.audio_note)
-        pl.addWidget(Text("ROUTINES", 13, TEXT_2, 600))
-        self.rt_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.rt_summary)
-        rt_btn = Clickable(border="#5A5F67", radius=22); rt_btn.setFixedHeight(44)
-        hlay(rt_btn, (20, 0, 20, 0)).addWidget(Text("Mes routines", 15, TEXT, 600))
-        rt_btn.clicked.connect(self.open_routines)
-        pl.addWidget(row(rt_btn, None))
-        self.refresh_routines_summary()
-        pl.addWidget(Text("LIEU", 13, TEXT_2, 600))
-        self.place_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.place_summary)
-        pc_btn = Clickable(border="#5A5F67", radius=22); pc_btn.setFixedHeight(44)
-        hlay(pc_btn, (20, 0, 20, 0)).addWidget(Text("Changer de ville", 15, TEXT, 600))
-        pc_btn.clicked.connect(self.open_places)
-        pl.addWidget(row(pc_btn, None))
-        pl.addWidget(Text("MODÈLE", 13, TEXT_2, 600))
-        self.model_summary = Text("", 14, TEXT, wrap=True); pl.addWidget(self.model_summary)
-        md_btn = Clickable(border="#5A5F67", radius=22); md_btn.setFixedHeight(44)
-        hlay(md_btn, (20, 0, 20, 0)).addWidget(Text("Changer de modèle", 15, TEXT, 600))
-        md_btn.clicked.connect(self.open_models)
-        pl.addWidget(row(md_btn, None))
-        pl.addWidget(Text("AFFICHAGE", 13, TEXT_2, 600))
-        self.max_switch = Switch(bool(engine.WINDOW_MAXIMIZED)); self.max_switch.toggled.connect(self.toggle_maximized)
-        pl.addWidget(row(Text("Ouvrir Athena en plein écran", 14, TEXT), None, self.max_switch, spacing=8))
-        self.tokens_switch, self.brave_switch = Switch(self.show_tokens), Switch(self.show_brave)
-        self.tokens_switch.toggled.connect(self.toggle_tokens); self.brave_switch.toggled.connect(self.toggle_brave)
-        for label, sw in (("Compteur de tokens (colonne de gauche)", self.tokens_switch), ("Compteurs Brave et Tavily (en haut)", self.brave_switch)):
-            pl.addWidget(row(Text(label, 14, TEXT), None, sw, spacing=8))
-        pl.addWidget(Text("La voix, la pause de fin de phrase et les mots-clés de recherche se règlent dans config.toml.", 13, TEXT_2, wrap=True))
-        pl.addStretch(1)
+        self.st_tab, self.st_buttons, self.st_pages = "audio", {}, {}
+        self.md_info, self.pull, self.pull_error, self.md_prog = None, None, {}, {}
+        self.pc_query = ""
+        self.st_modal = ClickOverlay(root); self.st_modal.clicked.connect(self.close_settings)     # un clic à côté de la fenêtre la ferme
+        ml = vlay(self.st_modal); ml.addStretch(1)
+        self.st_box = ModalBox(bg=PANEL, border=BORDER, radius=16)
+        bl = hlay(self.st_box, (1, 1, 1, 1), 0)
+        side = Box(border=BORDER, sides="r"); side.setFixedWidth(230)
+        sl = vlay(side, (14, 20, 14, 18), 4)
+        sl.addWidget(row(10, Text("Réglages", 20, TEXT, 600))); sl.addSpacing(14)
+        for key, icon, label in self.ST_TABS:
+            b = Clickable(radius=12); b.setFixedHeight(46); b.setObjectName(f"tab_{key}")
+            h = hlay(b, (8, 0, 12, 0), 12)
+            bar = Box(radius=2); bar.setFixedSize(4, 22)                    # petit trait orange devant l'onglet ouvert
+            ic, tx = Icon(icon, 22, TEXT_2), Text(label, 15, TEXT_2, 600)
+            h.addWidget(bar); h.addWidget(ic); h.addWidget(tx); h.addStretch(1)
+            b.clicked.connect(lambda k=key: self.show_tab(k))
+            self.st_buttons[key] = (b, bar, ic, tx); sl.addWidget(b)
+        sl.addStretch(1)
+        sl.addWidget(Text("La voix, la pause de fin de phrase et les mots-clés de recherche se règlent dans config.toml.", 12, TEXT_2, wrap=True))
+        bl.addWidget(side)
+        right = QWidget(); rl = vlay(right, (0, 0, 0, 0), 0)
+        head = QWidget(); hh = hlay(head, (28, 18, 14, 6), 8)
+        self.st_title = Text("", 20, TEXT, 600); hh.addWidget(self.st_title); hh.addStretch(1)
+        close = IconButton("close", 22, TEXT_2, 40, "Fermer (Échap)"); close.clicked.connect(self.close_settings); hh.addWidget(close)
+        rl.addWidget(head)
+        self.st_stack = QStackedWidget(); rl.addWidget(self.st_stack, 1)
+        for key, build in (("audio", self._page_audio), ("lieu", self._page_places), ("modele", self._page_models), ("services", self._page_services),
+                           ("routines", self._page_routines), ("affichage", self._page_display), ("apropos", self._page_about)):
+            scroll = self._scroll_area(); inner = FlowInner(); lay = vlay(inner, (28, 8, 24, 24), 14)
+            build(lay); lay.addStretch(1)
+            scroll.setWidget(inner); self.st_stack.addWidget(scroll); self.st_pages[key] = scroll
+        bl.addWidget(right, 1)
+        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.st_box); cl.addStretch(1)
+        ml.addWidget(center); ml.addStretch(1)
+        self.refresh_place_summary(); self.refresh_model_summary(); self.refresh_routines_summary()
+        self.show_tab(self.st_tab, load=False)
+
+    @staticmethod
+    def _label(text):
+        return Text(text, 12, TEXT_2, 600)
+
+    def _page_audio(self, lay):
+        lay.addWidget(Text("Le micro et la sortie qu'Athena utilise quand tu lui parles. Le changement s'applique tout de suite, même micro allumé.", 14, TEXT_2, wrap=True))
+        self.mt_mode, self.mt_stream, self.mt_blocks, self.mt_rec, self.mt_resume = None, None, [], [], False
+        self.mt_gain, self.mt_hist, self.mt_level, self._default_in = 4.0, [], LevelMeter.FLOOR, ""
+        self.st_in, self.st_out = NoWheelCombo(), NoWheelCombo()
+        for label, dd in (("Micro", self.st_in), ("Sortie audio", self.st_out)):
+            dd.setStyleSheet(self._combo_css()); dd.setFont(make_font(14)); dd.setFocusPolicy(Qt.StrongFocus)
+            lay.addWidget(self._label(label)); lay.addWidget(dd)
+            if dd is self.st_out:
+                self.out_test_btn = self._small_btn("volume_up", "Tester la sortie"); self.out_test_btn.clicked.connect(self.test_output)
+                lay.addWidget(row(self.out_test_btn, None))
+        self.st_in.currentIndexChanged.connect(self.on_settings_mic_changed)
+        lay.addSpacing(4)
+        lay.addWidget(self._label("Volume du micro"))
+        card = Box(bg=SURFACE, border=BORDER, radius=14); cl = vlay(card, (16, 14, 16, 14), 10)
+        top = QWidget(); tl = hlay(top, (0, 0, 0, 0), 12)
+        self.gain_slider = NoWheelSlider(Qt.Horizontal); self.gain_slider.setRange(2, 40); self.gain_slider.setPageStep(2)
+        self.gain_slider.setFocusPolicy(Qt.StrongFocus)
+        self.gain_slider.setStyleSheet(
+            f"QSlider::groove:horizontal {{ height: 6px; background: {SURFACE_2}; border-radius: 3px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 3px; }}"
+            f"QSlider::handle:horizontal {{ background: {TEXT}; width: 18px; height: 18px; margin: -6px 0; border-radius: 9px; }}")
+        self.gain_slider.valueChanged.connect(self.on_gain_changed)
+        self.gain_value = Text("x4", 15, TEXT, 600); self.gain_value.setFixedWidth(46)
+        self.gain_reset = Clickable(radius=14); self.gain_reset.setFixedHeight(28); self.gain_reset.setToolTip("Revenir au volume de config.toml")
+        hlay(self.gain_reset, (10, 0, 10, 0)).addWidget(Text("Par défaut", 12, TEXT_2, 500)); self.gain_reset.clicked.connect(self.reset_gain)
+        tl.addWidget(self.gain_slider, 1); tl.addWidget(self.gain_value); tl.addWidget(self.gain_reset)
+        cl.addWidget(top)
+        self.gain_origin = Text("", 12, TEXT_2, wrap=True); cl.addWidget(self.gain_origin)
+        self.level_meter = LevelMeter(); cl.addWidget(self.level_meter)
+        self.mt_verdict = Text("Clique sur « Tester le micro », puis parle normalement, à ta distance habituelle.", 13, TEXT_2, wrap=True)
+        cl.addWidget(self.mt_verdict)
+        self.mt_btn = Clickable(bg=ACCENT, radius=20); self.mt_btn.setFixedHeight(40)
+        ml_ = hlay(self.mt_btn, (14, 0, 18, 0), 6); self.mt_btn_icon = Icon("mic", 18, ON_ACCENT); self.mt_btn_text = Text("Tester le micro", 14, ON_ACCENT, 600)
+        ml_.addWidget(self.mt_btn_icon); ml_.addWidget(self.mt_btn_text); self.mt_btn.clicked.connect(self.toggle_mic_test)
+        self.rec_btn = self._small_btn("fiber_manual_record", "S'enregistrer et s'écouter (4 s)"); self.rec_btn.clicked.connect(self.start_recording)
+        cl.addWidget(row(self.mt_btn, self.rec_btn, None, spacing=8))
+        cl.addWidget(Text("Règle le curseur pour que la barre reste dans le vert quand tu parles. Le test n'enregistre rien ; "
+                          "« S'enregistrer et s'écouter » garde 4 secondes en mémoire, te les rejoue tel qu'Athena les entend, puis les oublie. "
+                          "Pendant un test, le micro d'Athena est mis en pause.", 12, TEXT_2, wrap=True))
+        lay.addWidget(card)
+        self.mt_timer = QTimer(self); self.mt_timer.setInterval(50); self.mt_timer.timeout.connect(self._mt_tick)
+        self.gain_timer = QTimer(self); self.gain_timer.setSingleShot(True); self.gain_timer.setInterval(500); self.gain_timer.timeout.connect(self._save_gain)
+        lay.addSpacing(4)
+        self.st_apply = Clickable(bg=ACCENT, radius=22); self.st_apply.setFixedHeight(44)
+        hlay(self.st_apply, (24, 0, 24, 0)).addWidget(Text("Appliquer", 15, ON_ACCENT, 600))
+        self.st_apply.clicked.connect(self.apply_settings_audio)
+        lay.addWidget(row(self.st_apply, None))
+        self.st_audio_msg = Text("", 13, TEXT_2, wrap=True); self.st_audio_msg.hide(); lay.addWidget(self.st_audio_msg)
+        self.audio_note = Text("", 13, TEXT_2, wrap=True); lay.addWidget(self.audio_note)
+
+    def _page_places(self, lay):
+        lay.addWidget(self._label("Ta ville"))
+        self.place_summary = Text("", 17, TEXT, 600, wrap=True); lay.addWidget(self.place_summary)
+        lay.addWidget(Text("Elle sert à la météo, aux routines et aux offres d'emploi quand tu ne dis pas d'autre ville. Pour en changer, cherche-la ci-dessous.", 14, TEXT_2, wrap=True))
+        line = QWidget(); ll = hlay(line, (0, 0, 0, 0), 8)
+        self.pc_input = QLineEdit(); self.pc_input.setMaxLength(80); self.pc_input.setStyleSheet(self._input_css())
+        self.pc_input.setPlaceholderText("Nom de la ville, par exemple Bordeaux"); self.pc_input.setFixedHeight(40)
+        self.pc_input.returnPressed.connect(self.search_places)
+        ll.addWidget(self.pc_input, 1)
+        self.pc_search_btn = Clickable(bg=ACCENT, radius=20); self.pc_search_btn.setFixedHeight(40)
+        hlay(self.pc_search_btn, (18, 0, 18, 0)).addWidget(Text("Chercher", 14, ON_ACCENT, 600))
+        self.pc_search_btn.clicked.connect(self.search_places); ll.addWidget(self.pc_search_btn)
+        lay.addWidget(line)
+        self.pc_list_w = QWidget(); self.pc_list = vlay(self.pc_list_w, (0, 0, 0, 0), 8); lay.addWidget(self.pc_list_w)
+        self.pc_note = Text("", 13, ACCENT, wrap=True); self.pc_note.hide(); lay.addWidget(self.pc_note)
+        lay.addWidget(Text("Recherche par le service gratuit Open-Meteo (seul le nom tapé lui est envoyé).", 12, TEXT_2, wrap=True))
+
+    def _page_models(self, lay):
+        lay.addWidget(self._label("Modèle utilisé"))
+        self.model_summary = Text("", 15, TEXT, 600, wrap=True); lay.addWidget(self.model_summary)
+        lay.addWidget(Text("C'est lui qui écrit les réponses d'Athena. Le changement prend quelques secondes et ta discussion continue.", 14, TEXT_2, wrap=True))
+        self.md_list_w = QWidget(); self.md_list = vlay(self.md_list_w, (0, 0, 0, 0), 10); lay.addWidget(self.md_list_w)
+        self.md_note = Text("", 13, ACCENT, wrap=True); self.md_note.hide(); lay.addWidget(self.md_note)
+        lay.addWidget(Text("Un téléchargement continue si tu fermes cette fenêtre. Fermer Athena l'arrête : il reprendra où il en était.", 12, TEXT_2, wrap=True))
+
+    def _page_routines(self, lay):
+        lay.addWidget(Text("Une routine enchaîne ce que tu veux (météo, agenda, mails, actualités…) quand tu dis sa phrase, par exemple « routine du matin ».", 14, TEXT_2, wrap=True))
+        self.st_rt_note = Text("", 13, TEXT_2, wrap=True); self.st_rt_note.hide(); lay.addWidget(self.st_rt_note)
+        self.st_rt_w = QWidget(); self.st_rt_lay = vlay(self.st_rt_w, (0, 0, 0, 0), 8); lay.addWidget(self.st_rt_w)
+        self.st_rt_new = Clickable(bg=ACCENT, radius=20); self.st_rt_new.setFixedHeight(40)
+        nl = hlay(self.st_rt_new, (12, 0, 16, 0), 6); nl.addWidget(Icon("add", 18, ON_ACCENT)); nl.addWidget(Text("Nouvelle routine", 14, ON_ACCENT, 600))
+        self.st_rt_new.clicked.connect(lambda: self.open_routines(new=True))
+        self.st_rt_manage = Clickable(border="#5A5F67", radius=20); self.st_rt_manage.setFixedHeight(40)
+        gl = hlay(self.st_rt_manage, (16, 0, 16, 0), 6); gl.addWidget(Text("Modifier mes routines", 14, TEXT, 600))
+        self.st_rt_manage.clicked.connect(lambda: self.open_routines())
+        self.st_rt_foot = row(self.st_rt_new, self.st_rt_manage, None, spacing=8); lay.addWidget(self.st_rt_foot)
+
+    def _page_display(self, lay):
+        lay.addWidget(Text("Ce qui s'affiche autour de la conversation. Gardé d'un lancement à l'autre.", 14, TEXT_2, wrap=True))
+        self.tokens_switch = Switch(self.show_tokens); self.tokens_switch.toggled.connect(self.toggle_tokens)
+        card = Box(bg=SURFACE, border=BORDER, radius=14); cl = hlay(card, (16, 12, 16, 12), 12)
+        col = QWidget(); vl = vlay(col, (0, 0, 0, 0), 2)
+        vl.addWidget(Text("Compteur de tokens", 15, TEXT, 600)); vl.addWidget(Text("En haut de la colonne des discussions, à gauche.", 13, TEXT_2, wrap=True))
+        cl.addWidget(col, 1); cl.addWidget(self.tokens_switch, 0, Qt.AlignVCenter)
+        lay.addWidget(card)
+        lay.addWidget(Text("Les compteurs Tavily et Brave s'allument ou s'éteignent dans l'onglet « Clés et services », avec leur clé.", 13, TEXT_2, wrap=True))
+
+    def show_tab(self, key, load=True):
+        if key not in self.st_pages: key = "audio"
+        if key != "audio" and self.mt_mode: self.stop_mic_test()
+        self.st_tab = key
+        for k, (b, bar, ic, tx) in self.st_buttons.items():
+            on = k == key
+            b.style(bg=SURFACE if on else None); bar.style(bg=ACCENT if on else None)
+            ic.set_color(ACCENT if on else TEXT_2); tx.set_color(TEXT if on else TEXT_2)
+        self.st_title.setText(self.ST_TITLES[key])
+        self.st_stack.setCurrentWidget(self.st_pages[key])
+        if not load: return
+        if key == "audio":
+            self.st_in.blockSignals(True)
+            self._fill_audio_combos(self.st_in, self.st_out)
+            self.st_in.blockSignals(False)
+            self.st_audio_msg.hide(); self.refresh_gain_ui()
+        elif key == "lieu":
+            self.pc_input.setFocus()
+        elif key == "modele":
+            self.load_models()
+        elif key == "routines":
+            self.refresh_routines_summary()
+        elif key == "services":
+            self.refresh_services()
+        elif key == "apropos":
+            self.refresh_updates()
+
+    # ---------- onglet Audio : tester la sortie, tester et régler le micro
+    def _small_btn(self, icon, label):
+        b = Clickable(border="#5A5F67", radius=20); b.setFixedHeight(40)
+        h = hlay(b, (14, 0, 16, 0), 6); h.addWidget(Icon(icon, 18, ACCENT)); h.addWidget(Text(label, 14, TEXT, 600))
+        return b
+
+    def _combo_name(self, dd):
+        d = dd.currentData()
+        return "" if d in (None, DEFAULT_KEY) else d
+
+    def on_settings_mic_changed(self, *_):
+        if self.mt_mode: self.stop_mic_test()
+        self.refresh_gain_ui()
+
+    def refresh_gain_ui(self):
+        """Curseur placé sur le volume actuel du micro choisi dans la liste (réglé dans Athena, profil de config.toml ou défaut)."""
+        name = self._combo_name(self.st_in)
+        mic, _vosk, origin = engine.mic_gains(name, name or self._default_in)
+        self.gain_slider.blockSignals(True)
+        self.gain_slider.setValue(max(2, min(40, round(mic * 2))))
+        self.gain_slider.blockSignals(False)
+        self.mt_gain = self.gain_slider.value() / 2
+        self.gain_value.setText(f"x{self.mt_gain:g}")
+        self.gain_origin.setText("Réglé dans Athena pour ce micro." if origin == "athena" else
+                                 f"Volume du profil « {origin[7:]} » de config.toml." if origin.startswith("profil:") else
+                                 "Volume par défaut (config.toml).")
+        self.gain_reset.setVisible(origin == "athena")
+        if not self.mt_mode:                                # verdict d'un test précédent : il ne vaut plus pour ce micro
+            self.mt_verdict.set_color(TEXT_2); self.mt_verdict.setText("Clique sur « Tester le micro », puis parle normalement, à ta distance habituelle.")
+            self.level_meter.set_level(LevelMeter.FLOOR, LevelMeter.FLOOR, False)
+
+    def on_gain_changed(self, v):
+        self.mt_gain = v / 2
+        self.gain_value.setText(f"x{self.mt_gain:g}")
+        self.gain_timer.start()                             # enregistré une demi-seconde après le dernier mouvement
+
+    def _save_gain(self):
+        name = self._combo_name(self.st_in)
+        if not engine.save_mic_gain(name, self.mt_gain):
+            self.mt_verdict.setText("Le volume n'a pas pu être enregistré (prefs.json) : il ne vaudra que pour ce test."); return
+        self.gain_origin.setText("Réglé dans Athena pour ce micro."); self.gain_reset.setVisible(True)
+        self._apply_gain_to_engine(name)
+
+    def reset_gain(self):
+        name = self._combo_name(self.st_in)
+        self.gain_timer.stop(); engine.save_mic_gain(name, None)
+        self.refresh_gain_ui(); self._apply_gain_to_engine(name)
+
+    def _apply_gain_to_engine(self, name):
+        """Le moteur prend le nouveau volume tout de suite si ce micro est celui qu'il utilise (en pause pendant un test : il le prendra en repartant)."""
+        if self.assistant and not self.mt_mode and name == (self.audio_in or ""):
+            a, a_in, a_out = self.assistant, self.audio_in or None, self.audio_out or None
+            threading.Thread(target=lambda: a.set_audio_devices(a_in, a_out), daemon=True).start()
+
+    def test_output(self):
+        name = self._combo_name(self.st_out)
+        def work():
+            sr = 44100
+            samples = audio.make_chime(audio.WAKE_CHIME_NOTES, sr)
+            try:
+                try: audio.play_sound(samples, sr, device=audio.find_device(name, "max_output_channels"))
+                except audio.sd.PortAudioError:
+                    audio.play_sound(samples, sr, device=None)
+                    self.ui_queue.put(("mic_msg", "Cette sortie ne répond pas : le son est passé par la sortie par défaut de Windows."))
+            except Exception as e:
+                self.ui_queue.put(("mic_msg", f"Impossible de jouer un son ({type(e).__name__})."))
+        threading.Thread(target=work, daemon=True).start()
+
+    def toggle_mic_test(self):
+        if self.mt_mode == "test": self.stop_mic_test()
+        elif not self.mt_mode: self._begin_mic("test")
+
+    def start_recording(self):
+        if self.mt_mode == "test": self._close_stream(); self.mt_mode = None
+        if not self.mt_mode: self._begin_mic("rec")
+
+    def _begin_mic(self, mode):
+        """Met le micro d'Athena en pause s'il était allumé, puis ouvre le micro choisi pour le test."""
+        if not self.mt_resume:
+            self.mt_resume = bool(self.mic_on and self.assistant)
+            if self.mt_resume: self.set_mic(False)
+        self.mt_mode, self.mt_blocks, self.mt_rec, self.mt_hist = mode, [], [], []
+        self.mt_level = LevelMeter.FLOOR
+        self._refresh_mic_buttons()
+        self.mt_verdict.set_color(TEXT_2)
+        self.mt_verdict.setText("Ouverture du micro…")
+        QTimer.singleShot(400 if self.mt_resume else 0, lambda m=mode: self._open_stream(m))
+
+    def _open_stream(self, mode):
+        if self.mt_mode != mode or self.mt_stream is not None: return
+        dev = audio.find_device(self._combo_name(self.st_in), "max_input_channels")
+        blocks, rec = self.mt_blocks, self.mt_rec
+        def callback(indata, frames, time_info, status):
+            blk = indata[:, 0].copy(); blocks.append(blk)
+            if mode == "rec": rec.append(blk)
+        try:
+            self.mt_stream = audio.sd.InputStream(samplerate=engine.SAMPLE_RATE, channels=1, dtype="int16", blocksize=800, callback=callback, device=dev)
+            self.mt_stream.start()
+        except Exception as e:
+            self.mt_stream = None; self.mt_mode = None
+            self._mic_done(f"Impossible d'écouter ce micro ({type(e).__name__}). Vérifie qu'il est branché, ou choisis-en un autre.")
+            return
+        self.mt_t0 = time.monotonic()
+        self.mt_verdict.setText("Parle normalement, à ta distance habituelle…" if mode == "test" else "Enregistrement : parle maintenant… 4 s")
+        self.mt_timer.start()
+
+    def _close_stream(self):
+        self.mt_timer.stop()
+        s, self.mt_stream = self.mt_stream, None
+        if s is not None:
+            try: s.stop(); s.close()
+            except Exception: pass
+
+    def stop_mic_test(self, resume=True):
+        """Arrête le test ou l'enregistrement (fermeture des réglages, autre onglet, autre micro…) et rallume le micro d'Athena si besoin."""
+        if self.mt_mode == "play": audio.stop_sound()
+        self._close_stream()
+        self.mt_mode, self.mt_rec, self.mt_blocks = None, [], []
+        self.level_meter.set_level(LevelMeter.FLOOR, LevelMeter.FLOOR, False)
+        self._mic_done(None, resume)
+
+    def _mic_done(self, msg, resume=True):
+        if msg:
+            self.mt_verdict.set_color(ACCENT); self.mt_verdict.setText(msg)
+        elif self.mt_verdict.text().startswith(("Ouverture", "Parle normalement", "Enregistrement", "Lecture")):
+            self.mt_verdict.set_color(TEXT_2); self.mt_verdict.setText("Clique sur « Tester le micro », puis parle normalement, à ta distance habituelle.")
+        self._refresh_mic_buttons()
+        if self.mt_resume and resume and self.assistant and not self.mic_on: self.set_mic(True)
+        self.mt_resume = False
+
+    def _refresh_mic_buttons(self):
+        testing = self.mt_mode == "test"
+        self.mt_btn_icon.set_icon("stop" if testing else "mic")
+        self.mt_btn_text.setText("Arrêter le test" if testing else "Tester le micro")
+        self.mt_btn.setEnabled(self.mt_mode in (None, "test")); self.rec_btn.setEnabled(self.mt_mode in (None, "test"))
+        self.rec_btn.setToolTip("En mémoire seulement : rien n'est écrit sur le disque.")
+
+    def _mt_tick(self):
+        """Toutes les 50 ms : niveau des derniers morceaux, avec le volume du curseur (comme Athena l'entendra)."""
+        now = time.monotonic()
+        blocks, self.mt_blocks[:] = list(self.mt_blocks), []
+        for blk in blocks:
+            x = blk.astype(np.float32) * self.mt_gain
+            peak = float(np.max(np.abs(x))) if len(x) else 0.0
+            rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+            db = 20 * math.log10(max(rms, 1.0) / 32768.0)
+            self.mt_hist.append((now, db, peak >= 32000))
+        self.mt_hist = [h for h in self.mt_hist if now - h[0] <= 2.5]
+        last = self.mt_hist[-1][1] if self.mt_hist else LevelMeter.FLOOR
+        self.mt_level = max(last, self.mt_level - 1.5)              # la barre redescend doucement
+        recent = [h for h in self.mt_hist if now - h[0] <= 1.5]
+        peak_db = max((h[1] for h in recent), default=LevelMeter.FLOOR)
+        clip = any(h[2] for h in recent)
+        self.level_meter.set_level(self.mt_level, peak_db, clip and self.mt_level >= LevelMeter.LOW)
+        if self.mt_mode == "rec":
+            left = 4.0 - (now - self.mt_t0)
+            if left <= 0: self._finish_recording(); return
+            self.mt_verdict.setText(f"Enregistrement : parle maintenant… {math.ceil(left)} s"); return
+        if now - self.mt_t0 > 60: self.stop_mic_test(); return           # un test oublié s'arrête tout seul
+        voiced = [h for h in self.mt_hist if h[1] > -50]
+        if not voiced:
+            self.mt_verdict.set_color(TEXT_2); self.mt_verdict.setText("Parle normalement, à ta distance habituelle…"); return
+        top, sat = max(h[1] for h in voiced), any(h[2] for h in voiced)
+        z = self.level_meter.zone(top, sat)
+        self.mt_verdict.set_color({"haut": LevelMeter.BAD, "bon": LevelMeter.GOOD, "bas": TEXT}[z])
+        self.mt_verdict.setText({"haut": "Trop fort : le son sature. Baisse le volume.",
+                                 "bon": "Bon niveau : Athena t'entend bien.",
+                                 "bas": "Trop faible : monte le volume (ou rapproche-toi du micro)."}[z])
+
+    def _finish_recording(self):
+        self._close_stream()
+        chunks, self.mt_rec = self.mt_rec, []
+        if not chunks:
+            self.mt_mode = None; self._mic_done("Rien n'a été entendu : vérifie le micro choisi."); return
+        sound = np.clip(np.concatenate(chunks).astype(np.float32) * self.mt_gain, -32768, 32767).astype(np.int16)
+        del chunks
+        self.mt_mode = "play"; self._refresh_mic_buttons()
+        self.level_meter.set_level(LevelMeter.FLOOR, LevelMeter.FLOOR, False)
+        self.mt_verdict.set_color(TEXT_2); self.mt_verdict.setText("Lecture de l'enregistrement…")
+        out = self._combo_name(self.st_out)
+        def work(sound=sound):
+            msg = None
+            try:
+                try: audio.play_sound(sound, engine.SAMPLE_RATE, device=audio.find_device(out, "max_output_channels"))
+                except audio.sd.PortAudioError: audio.play_sound(sound, engine.SAMPLE_RATE, device=None)
+            except Exception as e:
+                msg = f"Impossible de rejouer l'enregistrement ({type(e).__name__})."
+            del sound                                                     # l'enregistrement est oublié
+            self.ui_queue.put(("mic_rec_done", msg))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tab_on(self, key):
+        return self.st_modal.isVisible() and self.st_tab == key
+
+    def size_settings_box(self):
+        r = self.root.rect()
+        self.st_box.setFixedSize(min(880, r.width() - 48), min(640, r.height() - 48))
+
+    def build_settings_routines(self):
+        self._clear(self.st_rt_lay)
+        for w in self.routine_list_widgets(): self.st_rt_lay.addWidget(w)
+        self.st_rt_foot.setVisible(bool(self.rtm_items))
+        self.st_rt_new.setVisible(len(self.rtm_items) < routines_mod.MAX_ROUTINES)
 
     # ---------- menu déroulant « Rappels »
     REM_W = 440
@@ -650,8 +1132,7 @@ class AthenaWindow(QMainWindow):
         self.rem_items = [dict(i) for i in items if self.rem_item_ok(i)] if isinstance(items, list) else []
         n = len(self.rem_items)
         self.rem_count.setVisible(n > 0); self.rem_count_text.setText(str(n))
-        self.rem_pill.setMinimumWidth(0); self.rem_pill.layout().activate()
-        self._fit_width(self.rem_pill, 14)               # jamais rognée : c'est la pastille d'état qui cède
+        self.fit_header()                                # jamais rognée : c'est la pastille d'état qui cède
         if self.rem_editing and not any(i["id"] == self.rem_editing for i in self.rem_items): self.rem_editing = None
         if self.rem_panel.isVisible(): self.build_reminders_list()
 
@@ -778,7 +1259,7 @@ class AthenaWindow(QMainWindow):
         bl.addWidget(Text("Audio", 20, TEXT, 600))
         bl.addWidget(Text("Choisis le micro et la sortie audio pour parler avec Athena. Tu pourras les changer dans les réglages (⚙).", 14, TEXT_2, wrap=True))
         combo_css = self._combo_css()
-        self.dd_in, self.dd_out = QComboBox(), QComboBox()
+        self.dd_in, self.dd_out = NoWheelCombo(), NoWheelCombo()
         for label, dd in (("Micro", self.dd_in), ("Sortie audio", self.dd_out)):
             dd.setStyleSheet(combo_css); dd.setFont(make_font(14))
             bl.addWidget(Text(label, 12, TEXT_2)); bl.addWidget(dd)
@@ -789,48 +1270,10 @@ class AthenaWindow(QMainWindow):
         center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.audio_box); cl.addStretch(1)
         ml.addWidget(center); ml.addStretch(1)
         self.audio_modal.clicked.connect(lambda: None)      # un clic à côté de la fenêtre ne la ferme pas (comme avant)
-        self._build_models_modal(root)
-        self._build_places_modal(root)
 
-    # ---------- fenêtre « Ma ville » (⚙ > Changer de ville)
-    def _build_places_modal(self, root):
-        self.pc_query = ""
-        self.pc_modal = ClickOverlay(root)
-        ml = vlay(self.pc_modal); ml.addStretch(1)
-        self.pc_box = Box(bg=PANEL, border=BORDER, radius=16); self.pc_box.setFixedWidth(520)
-        bl = vlay(self.pc_box, (24, 24, 24, 24), 14)
-        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8); hh.addWidget(Text("Ma ville", 20, TEXT, 600)); hh.addStretch(1)
-        close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_places); hh.addWidget(close)
-        bl.addWidget(head)
-        bl.addWidget(Text("Elle sert à la météo, à la routine du matin et aux offres d'emploi quand tu ne dis pas d'autre ville.", 14, TEXT_2, wrap=True))
-        line = QWidget(); ll = hlay(line, (0, 0, 0, 0), 8)
-        self.pc_input = QLineEdit(); self.pc_input.setMaxLength(80); self.pc_input.setStyleSheet(self._input_css())
-        self.pc_input.setPlaceholderText("Nom de la ville, par exemple Bordeaux"); self.pc_input.setFixedHeight(40)
-        self.pc_input.returnPressed.connect(self.search_places)
-        ll.addWidget(self.pc_input, 1)
-        self.pc_search_btn = Clickable(bg=ACCENT, radius=20); self.pc_search_btn.setFixedHeight(40)
-        hlay(self.pc_search_btn, (18, 0, 18, 0)).addWidget(Text("Chercher", 14, ON_ACCENT, 600))
-        self.pc_search_btn.clicked.connect(self.search_places); ll.addWidget(self.pc_search_btn)
-        bl.addWidget(line)
-        self.pc_list_w = QWidget(); self.pc_list = vlay(self.pc_list_w, (0, 0, 0, 0), 8); bl.addWidget(self.pc_list_w)
-        self.pc_note = Text("", 13, ACCENT, wrap=True); self.pc_note.hide(); bl.addWidget(self.pc_note)
-        bl.addWidget(Text("Recherche par le service gratuit Open-Meteo (seul le nom tapé lui est envoyé).", 12, TEXT_2, wrap=True))
-        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.pc_box); cl.addStretch(1)
-        ml.addWidget(center); ml.addStretch(1)
-        self.pc_modal.clicked.connect(self.close_places)
-        self.refresh_place_summary()
-
+    # ---------- onglet « Lieu »
     def refresh_place_summary(self):
         self.place_summary.setText(engine.home_place()["name"] or "Aucune ville choisie")
-
-    def open_places(self):
-        self._clear(self.pc_list); self.places_note("")
-        self.pc_input.setText(""); self.pc_query = ""
-        self.pc_modal.setGeometry(self.root.rect()); self.pc_modal.show(); self.pc_modal.raise_()
-        self.pc_input.setFocus()
-
-    def close_places(self):
-        self.pc_modal.hide()
 
     def places_note(self, msg):
         self.pc_note.setText(msg); self.pc_note.setVisible(bool(msg))
@@ -878,29 +1321,11 @@ class AthenaWindow(QMainWindow):
         try: saved = engine.set_home_place(name, lat, lon)
         except ValueError:
             self.places_note("Ce lieu n'est pas valable : choisis-en un autre."); return
-        self.refresh_place_summary(); self.close_places()
+        self.refresh_place_summary(); self._clear(self.pc_list); self.pc_input.clear(); self.pc_query = ""
         self.flash_hint(f"Ta ville est maintenant {name}." if saved else
                         f"Ta ville est {name} jusqu'à la fermeture d'Athena : config.toml n'a pas pu être modifié.")
 
-    # ---------- fenêtre « Modèle de langage » (⚙ > Changer de modèle)
-    def _build_models_modal(self, root):
-        self.md_info, self.pull, self.pull_error, self.md_prog = None, None, {}, {}
-        self.md_modal = ClickOverlay(root)
-        ml = vlay(self.md_modal); ml.addStretch(1)
-        self.md_box = Box(bg=PANEL, border=BORDER, radius=16); self.md_box.setFixedWidth(520)
-        bl = vlay(self.md_box, (24, 24, 24, 24), 14)
-        head = QWidget(); hh = hlay(head, (0, 0, 0, 0), 8); hh.addWidget(Text("Modèle de langage", 20, TEXT, 600)); hh.addStretch(1)
-        close = IconButton("close", 22, TEXT_2, 40, "Fermer"); close.clicked.connect(self.close_models); hh.addWidget(close)
-        bl.addWidget(head)
-        bl.addWidget(Text("C'est lui qui écrit les réponses d'Athena. Le changement prend quelques secondes et ta discussion continue.", 14, TEXT_2, wrap=True))
-        self.md_list_w = QWidget(); self.md_list = vlay(self.md_list_w, (0, 0, 0, 0), 10); bl.addWidget(self.md_list_w)
-        self.md_note = Text("", 13, ACCENT, wrap=True); self.md_note.hide(); bl.addWidget(self.md_note)
-        bl.addWidget(Text("Un téléchargement continue si tu fermes cette fenêtre. Fermer Athena l'arrête : il reprendra où il en était.", 12, TEXT_2, wrap=True))
-        center = QWidget(); cl = hlay(center); cl.addStretch(1); cl.addWidget(self.md_box); cl.addStretch(1)
-        ml.addWidget(center); ml.addStretch(1)
-        self.md_modal.clicked.connect(self.close_models)
-        self.refresh_model_summary()
-
+    # ---------- onglet « Modèle »
     def refresh_model_summary(self):
         name = engine.MODEL_NAME
         base = next((m for m in engine.KNOWN_MODELS if m["name"] == name), None)
@@ -910,15 +1335,11 @@ class AthenaWindow(QMainWindow):
             text += f"\nTéléchargement de {self.pull['name']} : {pct} %"
         self.model_summary.setText(text)
 
-    def open_models(self):
+    def load_models(self):
+        """Onglet ouvert : montre ce qu'on sait déjà, puis redemande à Ollama les modèles installés."""
         self.md_note.hide()
-        self.md_modal.setGeometry(self.root.rect()); self.md_modal.show(); self.md_modal.raise_()
-        if self.md_info is None: self.render_models(loading=True)
-        else: self.render_models()
+        self.render_models(loading=self.md_info is None)
         threading.Thread(target=lambda: self.ui_queue.put(("models", engine.models_info())), daemon=True).start()
-
-    def close_models(self):
-        self.md_modal.hide()
 
     def models_note(self, msg):
         self.md_note.setText(msg); self.md_note.setVisible(bool(msg))
@@ -990,11 +1411,11 @@ class AthenaWindow(QMainWindow):
             self.models_note("Attends la fin de la réponse en cours (ou clique sur Stop) avant de changer de modèle."); return
         if self.assistant is None:                      # Athena arrêtée : le modèle sera chargé au prochain démarrage
             engine.set_model_name(name); saved = engine.save_model_choice(name)
-            self.refresh_model_summary(); self.md_info = None; self.open_models()
+            self.refresh_model_summary(); self.md_info = None; self.load_models()
             self.models_note(f"{name} sera chargé quand tu cliqueras sur « Relancer »." + ("" if saved else " (Pas enregistré dans config.toml.)"))
             return
-        self.close_models(); self.close_settings()
-        self.show_loading("modele", f"Chargement du modèle {name}…", fade_in=True)
+        self.close_settings()
+        self.show_loading("modele", f"Chargement du modèle…\n{name}", fade_in=True)
         a = self.assistant
         threading.Thread(target=lambda: self.ui_queue.put(("model_switch", a.switch_model(name))), daemon=True).start()
 
@@ -1072,12 +1493,13 @@ class AthenaWindow(QMainWindow):
             items, custom = engine.routines_for_editor()
         except Exception:
             items, custom = [], False
-        names = ", ".join(r.get("nom", "?") for r in items) or "aucune"
-        self.rt_summary.setText(f"{names}" + ("" if custom else " (réglée dans config.toml)"))
         self.rtm_items = items
+        if hasattr(self, "st_rt_lay"):
+            self.st_rt_note.setVisible(False)
+            self.build_settings_routines()
         if hasattr(self, "rtm_count"):
             self.rtm_count.setVisible(bool(items)); self.rtm_count_text.setText(str(len(items)))
-            self.rtm_pill.setMinimumWidth(0); self.rtm_pill.layout().activate(); self._fit_width(self.rtm_pill, 14)
+            self.fit_header()
         if hasattr(self, "rtm_panel") and self.rtm_panel.isVisible(): self.build_routines_menu()
 
     # ---------- menu déroulant « Routines »
@@ -1106,6 +1528,13 @@ class AthenaWindow(QMainWindow):
         while self.rtm_lay.count() > 1:
             wdg = self.rtm_lay.takeAt(0).widget()
             if wdg is not None: wdg.hide(); wdg.setParent(None); wdg.deleteLater()
+        for k, w in enumerate(self.routine_list_widgets()): self.rtm_lay.insertWidget(k, w)
+        self.rtm_foot.setVisible(bool(self.rtm_items))
+        self.rtm_new.setVisible(len(self.rtm_items) < routines_mod.MAX_ROUTINES)
+        self.fit_routines_menu()
+
+    def routine_list_widgets(self):
+        """Lignes des routines (menu « Routines » et onglet des réglages), ou l'encart « Aucune routine »."""
         if not self.rtm_items:
             empty = Box(bg=SURFACE, border=BORDER, radius=12); el = vlay(empty, (16, 14, 16, 14), 10)
             el.addWidget(Text("Aucune routine pour l'instant.", 15, TEXT, 600))
@@ -1115,12 +1544,8 @@ class AthenaWindow(QMainWindow):
             cl_ = hlay(create, (12, 0, 16, 0), 6); cl_.addWidget(Icon("add", 18, ON_ACCENT)); cl_.addWidget(Text("Créer une routine", 14, ON_ACCENT, 600))
             create.clicked.connect(lambda: self.open_routines(new=True))
             el.addWidget(row(create, None))
-            self.rtm_lay.insertWidget(0, empty)
-        for k, r in enumerate(self.rtm_items):
-            self.rtm_lay.insertWidget(k, self.routine_row(k, r))
-        self.rtm_foot.setVisible(bool(self.rtm_items))
-        self.rtm_new.setVisible(len(self.rtm_items) < routines_mod.MAX_ROUTINES)
-        self.fit_routines_menu()
+            return [empty]
+        return [self.routine_row(k, r) for k, r in enumerate(self.rtm_items)]
 
     def routine_row(self, k, r):
         box = Box(bg=SURFACE, border=BORDER, radius=12); rl = hlay(box, (12, 8, 6, 8), 8)
@@ -1167,7 +1592,7 @@ class AthenaWindow(QMainWindow):
 
     def open_routines_menu(self):
         self.close_reminders()
-        self.refresh_routines_summary()                    # relit routines.json (il a pu changer)
+        self.refresh_routines_summary()                    # relit les routines (elles ont pu changer)
         self.rtm_overlay.setGeometry(self.root.rect()); self.rtm_overlay.show(); self.rtm_overlay.raise_()
         self.build_routines_menu()
         self.rtm_panel.show(); self.rtm_panel.raise_(); self.position_routines_menu()
@@ -1176,8 +1601,8 @@ class AthenaWindow(QMainWindow):
         self.rtm_overlay.hide(); self.rtm_panel.hide()
 
     def launch_routine(self, k):
-        """Lance une routine du menu : comme si sa 1re phrase avait été écrite."""
-        self.close_routines_menu()
+        """Lance une routine du menu ou des réglages : comme si sa 1re phrase avait été écrite."""
+        self.close_routines_menu(); self.close_settings()
         if not (0 <= k < len(self.rtm_items)) or not self.rtm_items[k].get("phrases"): return
         if not self.assistant: self.flash_hint("Athena est arrêtée : clique sur « Relancer »."); return
         phrase = self.rtm_items[k]["phrases"][0]
@@ -1189,8 +1614,7 @@ class AthenaWindow(QMainWindow):
         self.rt_sel = sel if 0 <= sel < len(self.rt_items) else 0
         if new and len(self.rt_items) < routines_mod.MAX_ROUTINES:
             self.rt_items.append(routines_mod.new_routine(self.rt_items)); self.rt_sel = len(self.rt_items) - 1
-        self.close_routines_menu()
-        self.close_settings()
+        self.close_routines_menu()                          # les réglages restent ouverts dessous : on y revient en fermant
         self.size_routines_box()
         self.rt_error.setVisible(False)
         self.render_routine_tabs(); self.render_routine()
@@ -1261,7 +1685,7 @@ class AthenaWindow(QMainWindow):
         for i, part in enumerate(parts):
             self.rt_lay.addWidget(self._part_card(parts, i, part))
         if len(parts) < routines_mod.MAX_PARTS:
-            dd = QComboBox(); dd.setStyleSheet(self._combo_css("7px 10px")); dd.setFont(make_font(14))
+            dd = NoWheelCombo(); dd.setStyleSheet(self._combo_css("7px 10px")); dd.setFont(make_font(14))
             for k, (label, _f) in routines_mod.TYPES.items(): dd.addItem(label, k)
             add = Clickable(border="#5A5F67", radius=18); add.setFixedHeight(36)
             al = hlay(add, (10, 0, 16, 0), 4); al.addWidget(Icon("add", 18, TEXT)); al.addWidget(Text("Ajouter la partie", 14, TEXT, 600))
@@ -1294,7 +1718,7 @@ class AthenaWindow(QMainWindow):
         edits = {}
         for key, flabel, limit, _req, choices in fields:
             if choices:
-                dd = QComboBox(); dd.setStyleSheet(self._combo_css("6px 10px")); dd.setFont(make_font(14))
+                dd = NoWheelCombo(); dd.setStyleSheet(self._combo_css("6px 10px")); dd.setFont(make_font(14))
                 for v, lab in choices:
                     if key == "longueur" and v == "normale":          # le nombre vient de config.toml
                         n = engine.ROUTINE_NEWS_SENTENCES; lab = f"Normale ({n} phrase{'s' if n > 1 else ''})"
@@ -1338,6 +1762,7 @@ class AthenaWindow(QMainWindow):
             return False
         current = self.rt_items[self.rt_sel] if self.rt_items else None
         self.rt_modal.hide(); self.refresh_routines_summary()
+        if run: self.close_settings()
         if run and current:
             phrase = current["phrases"][0]
             if self.assistant:
@@ -1401,10 +1826,21 @@ class AthenaWindow(QMainWindow):
 
     def set_run_button(self, state):
         self.run_btn.setVisible(state == "off")
+        self.fit_header()
+
+    def fit_header(self):
+        """Fenêtre étroite : les pastilles « Mise à jour », « Routines » et « Rappels » perdent leur mot (icône, compteur et flèche
+        restent, le nom est dans l'infobulle) plutôt que de se chevaucher. La pastille d'état, elle, se raccourcit déjà (« … »)."""
+        if not hasattr(self, "header") or not hasattr(self, "run_btn"): return       # pas encore construit
+        avail = self.brave_state.get("avail") or (self.root.width() - (SIDEBAR_W + 1 if self.sidebar_open else 0))
+        for compact in (False, True):
+            self.rtm_label.setVisible(not compact); self.rem_label.setVisible(not compact); self.upd_label.setVisible(not compact)
+            for pill in (self.rtm_pill, self.rem_pill, self.upd_pill):
+                pill.setMinimumWidth(0); pill.layout().activate(); self._fit_width(pill, 14)
+            lay = self.header.layout(); lay.invalidate()
+            if lay.minimumSize().width() <= avail: break
 
     def refresh_audio_summary(self):
-        self.audio_in_text.setText(self.audio_in or "Par défaut de Windows")
-        self.audio_out_text.setText(self.audio_out or "Par défaut de Windows")
         self.audio_note.setText("" if self.audio_confirmed else "Pas encore choisi : la fenêtre s'ouvrira au premier allumage du micro.")
 
     @staticmethod
@@ -1420,8 +1856,8 @@ class AthenaWindow(QMainWindow):
     def refresh_brave(self):
         """Encarts Brave et Tavily : gris en temps normal, orange quand le quota du mois approche (alerte_brave, alerte_tavily), rouges en pause."""
         brave, tavily = self._quota_level(self.brave_state["info"]), self._quota_level(self.brave_state["tavily"])
-        want_b = bool(self.show_brave and brave)
-        want_t = bool(self.show_brave and tavily)
+        want_b = bool(self.show_brave and brave and self.brave_state["info"].get("active", True))   # Brave inutilisé : pas d'encart
+        want_t = bool(self.show_tavily and tavily)
         avail = self.brave_state["avail"]
         show_b = want_b and avail >= BRAVE_MIN_WIDTH
         show_t = want_t and avail >= (QUOTA2_MIN_WIDTH if show_b else BRAVE_MIN_WIDTH)
@@ -1434,6 +1870,7 @@ class AthenaWindow(QMainWindow):
         if want_t:
             self._fill_quota("Tavily", tavily, self.tavily_box, self.tavily_dot, self.tavily_count, self.tavily_detail,
                 "Crédits Tavily utilisés ce cycle, comptés par Tavily lui-même.")
+        self.fit_header()
 
     def _fill_quota(self, name, state, box, dot, count, detail, source):
         used, limit, block, level = state
@@ -1554,16 +1991,11 @@ class AthenaWindow(QMainWindow):
         return buttons
 
     def agenda_connect_button(self):
-        def run_bat():
-            def work():
-                try:
-                    engine.launch_agenda_connect()
-                    self.ui_queue.put(("hint", "Fenêtre de connexion ouverte : accepte dans ton navigateur, puis redemande ton agenda."))
-                except engine.agenda.AgendaError as ex:
-                    self.ui_queue.put(("hint", str(ex)))
-            threading.Thread(target=work, daemon=True).start()
+        def open_tab():
+            self.open_settings("services")
+            QTimer.singleShot(0, lambda: self.st_pages["services"].ensureWidgetVisible(self.ag_connect, 0, 120))
         return self.action_button(Icon("event_repeat", 20, ACCENT), "Renouveler l'accès à l'agenda",
-                                  "Lance Connecter-agenda.bat pour te reconnecter à Google Agenda", run_bat)
+                                  "Ouvre Réglages > Clés et services > Agenda Google pour te reconnecter", open_tab)
 
     def capsule(self, index, title=None):
         """Capsule (une par jour, par boîte mail, par rubrique) : deux gris très proches, un sur deux."""
@@ -1898,15 +2330,25 @@ class AthenaWindow(QMainWindow):
         self.clear_chat()
         for t in c["turns"]: self.chat_lay.insertWidget(self.chat_lay.count() - 1, self.render_turn(t))
         self.conv_id, self.last_question = cid, None
+        self._tokens_new_discussion()
         self.show_chat()
         if self.assistant: self.assistant.restore_history(self.engine_turns(cid))
         self.refresh_sidebar()
         self.scroll_to_end()
 
+    def _tokens_new_discussion(self):
+        """Compteur « Discussion » : celui de la discussion qu'on vient d'ouvrir (0 pour une nouvelle)."""
+        self.conv_tok_pending = 0
+        n = self.store.tokens(self.conv_id)
+        self.tok_dot.set_color(TEXT_2)
+        self.tok_detail.setText("Aucune réponse pour l'instant" if n == 0 else "Total de cette discussion")
+        self._show_token_total()
+
     def new_conversation(self):
         if self.is_busy():
             self.flash_hint("Attends la fin de la réponse avant de changer de discussion."); return
         self.conv_id, self.last_question = None, None
+        self._tokens_new_discussion()
         self.show_welcome()
         if self.assistant: self.assistant.reset_conversation()
         self.refresh_sidebar()
@@ -1954,7 +2396,7 @@ class AthenaWindow(QMainWindow):
             y = max(0, bar_bottom - self.help_btn.height())
         self.help_btn.move(r.width() - self.help_btn.width() - 16, y)
         self.help_btn.raise_()
-        for name in ("drop_overlay", "scrim", "panel", "audio_modal", "md_modal", "pc_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
+        for name in ("drop_overlay", "st_modal", "audio_modal", "rem_overlay", "rtm_overlay", "rt_modal"):
             ov = getattr(self, name, None)
             if ov is not None and ov.isVisible(): ov.raise_()                  # un calque ouvert reste au-dessus du bouton
 
@@ -1965,19 +2407,26 @@ class AthenaWindow(QMainWindow):
     def eventFilter(self, obj, ev):
         if obj is self.root and ev.type() == QEvent.Resize:
             r = self.root.rect()
-            for ov in (self.drop_overlay, self.scrim, self.audio_modal, self.md_modal, self.pc_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
+            for ov in (self.drop_overlay, self.st_modal, self.audio_modal, self.rem_overlay, self.rtm_overlay, self.rt_modal): ov.setGeometry(r)
             if getattr(self, "load_overlay", None) is not None:
                 self.load_overlay.setGeometry(self.root.geometry()); self.load_overlay.raise_()
-            self.size_routines_box()
+            if getattr(self, "wz", None) is not None:
+                self.size_onboarding()
+                if self.wz.isVisible(): self.wz.raise_()
+            if getattr(self, "rem_popup", None) is not None:
+                self.rem_popup.setGeometry(self.root.geometry())
+                if self.rem_popup.isVisible(): self.rem_popup.raise_()
+            self.size_routines_box(); self.size_settings_box()
             if self.rem_panel.isVisible(): self.position_reminders()
             if self.rtm_panel.isVisible(): self.position_routines_menu()
-            self.panel.setGeometry(r.width() - 360, 0, 360, r.height())
             self.apply_layout()
         return super().eventFilter(obj, ev)
 
     def toggle_sidebar(self):
         self.sidebar_open = not self.sidebar_open
         self.sidebar.setVisible(self.sidebar_open); self.side_line.setVisible(self.sidebar_open)
+        self.head_brand.setVisible(not self.sidebar_open)
+        self.fit_header()
         self._save_ui_pref("sidebar", self.sidebar_open)
         self.apply_layout()
 
@@ -2003,13 +2452,22 @@ class AthenaWindow(QMainWindow):
         elif msg_type == "tokens":
             running = data.get("state") == "run"
             self.tok_dot.set_color(ACCENT if running else TEXT_2)
-            self.tok_count.setText(f"{data.get('tokens', 0)} tokens")
-            self.tok_detail.setText(f"{data.get('elapsed', 0):.1f} s" if running else f"{data.get('tps', 0):.1f} tokens/s  ·  {data.get('elapsed', 0):.1f} s")
+            self._count_total_tokens(data, running)
+            try:
+                el = float(data.get("elapsed", 0))
+                self.tok_detail.setText(f"Réponse en cours : {self.tok_pending} tokens  ·  {el:.1f} s" if running
+                                        else f"Dernière : {self._fmt_int(data.get('tokens', 0))} tokens  ·  {float(data.get('tps', 0)):.0f} tok/s  ·  {el:.1f} s")
+            except (TypeError, ValueError): pass
+        elif msg_type == "mic_rec_done":
+            if self.mt_mode == "play":
+                self.mt_mode = None; self._mic_done(data if isinstance(data, str) else None)
+        elif msg_type == "mic_msg":
+            if isinstance(data, str): self.mt_verdict.set_color(ACCENT); self.mt_verdict.setText(data)
         elif msg_type == "places":
-            if self.pc_modal.isVisible(): self.render_places(data)
+            self.render_places(data)                            # ignoré si une autre recherche a été lancée depuis
         elif msg_type == "models":
             if isinstance(data, dict): self.md_info = data
-            if self.md_modal.isVisible(): self.render_models()
+            if self._tab_on("modele"): self.render_models()
         elif msg_type == "pull":
             if self.pull and data.get("name") == self.pull["name"]:
                 self.pull["done"], self.pull["total"] = int(data.get("done") or 0), int(data.get("total") or 0)
@@ -2026,7 +2484,7 @@ class AthenaWindow(QMainWindow):
                 print(f"[Modèle] téléchargement de {name} annulé.")
                 self.models_note("Téléchargement annulé : il reprendra où il en était si tu le relances.")
             self.refresh_model_summary()
-            if self.md_modal.isVisible(): self.render_models()
+            if self._tab_on("modele"): self.render_models()
             threading.Thread(target=lambda: self.ui_queue.put(("models", engine.models_info())), daemon=True).start()
         elif msg_type == "model_switch":
             ok, msg = (data if isinstance(data, tuple) and len(data) == 2 else (False, "Changement de modèle impossible."))
@@ -2036,7 +2494,6 @@ class AthenaWindow(QMainWindow):
             self.load_overlay.finish(data if data in ("modele", "voix") else None)
         elif msg_type == "status":
             self.set_status(data)
-            if self.load_overlay.kind == "voix" and isinstance(data, str): self.load_overlay.set_text(data.replace("...", "…"))
             thinking = any(k in data for k in THINKING_STATUS)
             if self.routine_active and thinking and self.current_turn is None:
                 self.current_turn = self.new_turn()
@@ -2073,9 +2530,17 @@ class AthenaWindow(QMainWindow):
         elif msg_type == "reminders":
             self.refresh_reminders(data)
         elif msg_type == "reminder":
+            info = reminder_popup_info(data)
+            if info is None: return
+            icon, title, body, when, kind, chat = info
             self.show_chat()
-            self.add_to_chat(self.ai_block(str(data)[:500]))
+            self.add_to_chat(self.ai_block(chat))           # une trace dans la conversation (jamais enregistrée dans l'historique)
+            self.rem_popup.add(icon, title, body, when)
+            self.rem_popup.show_over(self.root.geometry())
+            print(f"[UI] fenêtre de rappel affichée ({kind})")   # jamais le texte du rappel dans le journal
             self.bring_to_front()
+        elif msg_type == "call":                     # réponse d'un essai fait dans un fil (onglet Clés et services, accueil)
+            if callable(data): data()
         elif msg_type == "hint":
             self.flash_hint(str(data)[:160])
         elif msg_type == "document":
@@ -2108,7 +2573,8 @@ class AthenaWindow(QMainWindow):
                 if sep and rest: part = title
             if question is not None:
                 self.conv_id = self.store.add_turn(self.conv_id, question, saved, self.pending_sources, private=self.turn_private, extra=extra,
-                                                   part=part, keep_private=engine.HISTORY_KEEP_PRIVATE)
+                                                   part=part, keep_private=engine.HISTORY_KEEP_PRIVATE, tokens=self.conv_tok_pending)
+                self.conv_tok_pending = 0
                 self.refresh_sidebar()
             self.last_question, self.turn_private = None, False
             self.pending_sources = []
@@ -2134,7 +2600,7 @@ class AthenaWindow(QMainWindow):
         self.assistant = engine.AssistantEngine(self.callbacks)
         if self.conv_id: self.assistant.restore_history(self.engine_turns(self.conv_id))
         self.set_run_button("on"); self.set_status("Chargement des modèles..."); self.refresh_hint(); self.refresh_welcome()
-        self.show_loading("modele", f"Chargement du modèle {engine.MODEL_NAME}…")      # tout de suite, sans fondu : l'interface n'est jamais vue utilisable avant
+        self.show_loading("modele", f"Chargement du modèle…\n{engine.MODEL_NAME}")      # tout de suite, sans fondu : l'interface n'est jamais vue utilisable avant
         threading.Thread(target=self.assistant.start, args=(self.mic_on, self.audio_in or None, self.audio_out or None), daemon=True).start()
 
     def show_loading(self, kind, text, fade_in=False):
@@ -2142,7 +2608,10 @@ class AthenaWindow(QMainWindow):
         self.load_overlay.setGeometry(self.root.geometry())
         self.root.setEnabled(False)
         self._welcome_visible(False)             # le titre « Athena » de l'accueil ne se mélange pas à l'icône
-        self.load_overlay.start(kind, text, fade_in)
+        ver = athena_version() if kind == "modele" else ""                # la version, seulement pour le chargement du modèle
+        self.load_overlay.start(kind, text, fade_in, top=f"Athena {ver}" if ver else "")
+        if self.wz.isVisible(): self.wz.raise_()                         # l'accueil du premier lancement reste utilisable pendant le chargement
+        if self.rem_popup.isVisible(): self.rem_popup.raise_()           # un rappel qui a sonné reste visible par-dessus
 
     def _welcome_visible(self, on):
         self.welcome_title.setVisible(on); self.welcome_sub.setVisible(on)
@@ -2158,6 +2627,11 @@ class AthenaWindow(QMainWindow):
         """Ferme Athena proprement : arrête le moteur, libère la VRAM (décharge le modèle d'Ollama), puis ferme la fenêtre."""
         if self.closing: return
         self.closing = True
+        if self.mt_mode: self.stop_mic_test(resume=False)
+        try:                                              # une réponse en cours compte ce qu'elle a déjà produit
+            self._save_token_total()
+            if self.tok_pending and self.conv_id: self.store.add_tokens(self.conv_id, self.tok_pending)
+        except Exception: pass
         if self.pull: self.pull["cancel"].set()           # un téléchargement de modèle s'arrête (Ollama reprendra là où il en était)
         self.set_status("Fermeture...")
         a, self.assistant = self.assistant, None
@@ -2184,34 +2658,53 @@ class AthenaWindow(QMainWindow):
         self.refresh_mic(); self.refresh_hint(); self.refresh_welcome()
         if self.assistant:
             if on:
-                if not self.assistant.audio_ready: self.show_loading("voix", "Chargement de la voix…", fade_in=True)
+                if not self.assistant.audio_ready: self.show_loading("voix", "Chargement de la voix…\nWhisper · Kokoro · Vosk", fade_in=True)
                 threading.Thread(target=self.assistant.enable_oral, args=(self.audio_in or None, self.audio_out or None), daemon=True).start()
             else:
                 self.assistant.disable_oral(); self.set_status("Mode écrit activé")
         if not on: self.text_input.setFocus()
 
     def toggle_mic(self):
+        if self.mt_mode: self.stop_mic_test(resume=False); self.mt_resume = False
         if self.mic_on: self.set_mic(False)
         elif self.audio_confirmed: self.set_mic(True)
         else: self.open_audio_dialog(lambda: self.set_mic(True))
 
     # --- fenêtre « Audio »
     def open_audio_dialog(self, on_done):
+        self._fill_audio_combos(self.dd_in, self.dd_out)
+        self.audio_done = on_done
+        self.audio_modal.show(); self.audio_modal.raise_()
+
+    def _fill_audio_combos(self, dd_in, dd_out):
         devices = engine.list_audio_devices()
-        for dd, names, cur in ((self.dd_in, devices["input"], self.audio_in), (self.dd_out, devices["output"], self.audio_out)):
+        self._default_in = devices.get("default_input") or ""
+        for dd, names, cur in ((dd_in, devices["input"], self.audio_in), (dd_out, devices["output"], self.audio_out)):
             dd.clear(); dd.addItem("Par défaut de Windows", DEFAULT_KEY)
             for n in names: dd.addItem(n, n)
             i = dd.findData(cur) if cur in names else 0
             dd.setCurrentIndex(max(0, i))
-        self.audio_done = on_done
-        self.audio_modal.show(); self.audio_modal.raise_()
+
+    def apply_settings_audio(self):
+        """Onglet Audio > Appliquer : enregistré dans prefs.json et appliqué à chaud (micro coupé puis rallumé s'il était allumé)."""
+        a, b = self.st_in.currentData(), self.st_out.currentData()
+        a_in, a_out = ("" if a in (None, DEFAULT_KEY) else a), ("" if b in (None, DEFAULT_KEY) else b)
+        if self.audio_confirmed and (a_in, a_out) == (self.audio_in, self.audio_out):
+            self.st_audio_msg.setText("Rien n'a changé."); self.st_audio_msg.show(); return
+        self.audio_in, self.audio_out, self.audio_confirmed = a_in, a_out, True
+        prefs = engine.load_prefs(); old = prefs.get("audio") if isinstance(prefs.get("audio"), dict) else {}
+        engine.save_prefs({**prefs, "audio": {**old, "input": a_in, "output": a_out, "confirmed": True}})
+        self.refresh_audio_summary(); self.apply_audio_change()
+        self.st_audio_msg.setText("C'est enregistré." + (" Le micro redémarre avec ces appareils." if self.mic_on else ""))
+        self.st_audio_msg.show()
 
     def validate_audio(self):
         a, b = self.dd_in.currentData(), self.dd_out.currentData()
         self.audio_in = "" if a in (None, DEFAULT_KEY) else a
         self.audio_out = "" if b in (None, DEFAULT_KEY) else b
         self.audio_confirmed = True
-        engine.save_prefs({**engine.load_prefs(), "audio": {"input": self.audio_in, "output": self.audio_out, "confirmed": True}})
+        prefs = engine.load_prefs(); old = prefs.get("audio") if isinstance(prefs.get("audio"), dict) else {}
+        engine.save_prefs({**prefs, "audio": {**old, "input": self.audio_in, "output": self.audio_out, "confirmed": True}})
         self.audio_modal.hide(); self.refresh_audio_summary()
         done, self.audio_done = self.audio_done, None
         if done: done()
@@ -2230,19 +2723,75 @@ class AthenaWindow(QMainWindow):
         threading.Thread(target=work, daemon=True).start()
 
     # --- réglages
-    def open_settings(self):
-        self.scrim.show(); self.scrim.raise_(); self.panel.show(); self.panel.raise_()
+    def open_settings(self, tab=None):
+        self.close_reminders(); self.close_routines_menu()
+        self.size_settings_box()
+        self.st_modal.setGeometry(self.root.rect()); self.st_modal.show(); self.st_modal.raise_()
+        self.show_tab(tab or self.st_tab)                  # le dernier onglet ouvert pendant la session
 
     def close_settings(self):
-        self.scrim.hide(); self.panel.hide()
+        if self.mt_mode: self.stop_mic_test()
+        self.st_modal.hide()
 
-    def toggle_maximized(self, on):
-        """⚙ > « Ouvrir Athena en plein écran » : appliqué tout de suite et gardé dans config.toml."""
-        saved = engine.set_window_maximized(on)
-        if on: self.showMaximized()
-        elif self.isMaximized():
-            self.showNormal(); self.place_on_screen(self.screen())
-        if not saved: self.flash_hint("Choix appliqué, mais config.toml n'a pas pu être modifié : il ne vaudra que jusqu'à la fermeture.")
+    def on_escape(self):
+        """Échap ferme la fenêtre des réglages ou un menu ; jamais l'éditeur des routines (on perdrait les changements) ni la fenêtre Audio."""
+        if self.rem_popup.isVisible(): self.rem_popup.close_popup(); return
+        if self.wz.isVisible(): return                                   # l'accueil se ferme par ses boutons
+        if self.rt_modal.isVisible() or self.audio_modal.isVisible(): return
+        if self.st_modal.isVisible(): self.close_settings()
+        elif self.rem_panel.isVisible(): self.close_reminders()
+        elif self.rtm_panel.isVisible(): self.close_routines_menu()
+
+    def _count_total_tokens(self, data, running):
+        """Ajoute au total chaque génération terminée ; une génération coupée (Stop) compte
+        ce qu'elle avait produit quand la suivante commence."""
+        try: n = max(0, int(data.get("tokens", 0)))
+        except (TypeError, ValueError): return
+        if running:
+            if n == 0 and self.tok_pending:          # nouvelle génération : la précédente n'a pas fini
+                self._finish_generation(self.tok_pending)
+            self.tok_pending = n
+        else:
+            self.tok_pending = 0
+            self._finish_generation(n)
+        self._show_token_total()
+
+    def _finish_generation(self, n):
+        """Génération terminée (ou coupée) : ajoutée au total et à la discussion ouverte."""
+        self.tok_total += n
+        self._save_token_total()
+        if not (self.conv_id and self.store.add_tokens(self.conv_id, n)):
+            self.conv_tok_pending += n               # discussion pas encore enregistrée : ajouté avec son 1er échange
+
+    @staticmethod
+    def _fmt_int(n):
+        try: return f"{int(n):,}".replace(",", "\u202f")
+        except (TypeError, ValueError): return "0"
+
+    def _show_token_total(self):
+        conv = self.store.tokens(self.conv_id) + self.conv_tok_pending + self.tok_pending
+        self.tok_count.setText(f"{self._fmt_int(conv)} token{'s' if conv > 1 else ''}")
+        total = self.tok_total + self.tok_pending
+        self.tok_total_label.setText(f"Total : {total:,} token{'s' if total > 1 else ''}".replace(",", "\u202f"))
+        self.tok_total_label.setToolTip(f"Tokens générés par l'IA depuis le {self.tok_since}" if self.tok_since
+                                        else "Tokens générés par l'IA, toutes discussions et tous lancements confondus")
+
+    @staticmethod
+    def _load_token_total():
+        stats = engine.load_prefs().get("stats")
+        stats = stats if isinstance(stats, dict) else {}
+        total, since = stats.get("tokens"), stats.get("depuis")
+        total = total if isinstance(total, int) and not isinstance(total, bool) and total >= 0 else 0
+        since = since if isinstance(since, str) and len(since) <= 10 else time.strftime("%d/%m/%Y")
+        return total, since
+
+    def _save_token_total(self):
+        """Écrit le total dans prefs.json (seulement s'il a changé ; les autres réglages sont gardés)."""
+        total = self.tok_total + self.tok_pending
+        if total == self.tok_saved: return
+        prefs = engine.load_prefs()
+        if engine.save_prefs({**prefs, "stats": {"tokens": total, "depuis": self.tok_since}}):
+            self.tok_saved = total
 
     def toggle_tokens(self, on):
         self.show_tokens = bool(on)
@@ -2253,6 +2802,11 @@ class AthenaWindow(QMainWindow):
         self.show_brave = bool(on)
         self.refresh_brave()
         self._save_ui_pref("brave", self.show_brave)
+
+    def toggle_tavily(self, on):
+        self.show_tavily = bool(on)
+        self.refresh_brave()
+        self._save_ui_pref("tavily", self.show_tavily)
 
     # --- saisie et documents
     def send_typed_message(self):
@@ -2338,6 +2892,18 @@ def install_french(app):
     return bool(app._translators)
 
 
+APP_MUTEX = "Athena-assistant-local"      # même nom que « AppMutex » de installateur\athena.iss : l'installateur sait qu'Athena est ouverte
+
+
+def hold_app_mutex():
+    """Signale à Windows qu'Athena est ouverte (l'installateur et sa mise à jour demandent alors de la fermer)."""
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.CreateMutexW(None, False, APP_MUTEX) or None
+    except (AttributeError, OSError):
+        return None
+
+
 def main():
     import faulthandler
     if not faulthandler.is_enabled() and sys.__stderr__ is not None:    # lancé avec la console (Athena-console.bat) : plantage d'une bibliothèque en C affiché
@@ -2346,6 +2912,7 @@ def main():
     import logs
     logs.install()                       # l'heure en début de chaque ligne de la console
     app = QApplication.instance() or QApplication(sys.argv)
+    app._athena_mutex = hold_app_mutex()                       # gardé ouvert jusqu'à la fermeture d'Athena
     install_french(app)
     app.setFont(make_font(14))
     app.setStyleSheet(f"QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px 8px; font-size: 13px; }}")

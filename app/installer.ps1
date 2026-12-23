@@ -38,6 +38,16 @@
     Modèle à récupérer avec « ollama pull ». Par défaut : celui de config.toml s'il existe déjà ; sinon une question : qwen3.5:9b
     conseillé avec 8 Go de mémoire graphique ou plus, qwen3.5:4b en dessous.
 
+.PARAMETER ModeleEnPlus
+    Deuxième modèle à télécharger en plus de -ModeleOllama (choix « les deux » de l'installateur .exe).
+
+.PARAMETER PourExe
+    Mode utilisé par l'installateur Athena-Setup.exe : aucune question, pas de raccourcis (l'installateur les crée), sortie en UTF-8
+    avec des lignes « @@ETAPE|… », « @@PCT|n|nom » et « @@ERREUR|… » qu'il affiche dans sa fenêtre.
+
+.PARAMETER MemoireGraphique
+    Écrit seulement « @@VRAM|n » (mémoire de la plus grosse carte graphique, en Go) puis s'arrête. Utilisé par l'installateur .exe.
+
 .PARAMETER VersionWhisper
     Version de whisper.cpp à installer, par exemple « v1.8.2 ». Par défaut : v1.9.2, la version testée avec Athena.
     Les versions 1.9.3 et suivantes ne publient plus de binaires Windows : « latest » ne marche donc plus.
@@ -56,12 +66,22 @@ param(
     [switch]$SansRaccourcis,
     [switch]$Forcer,
     [string]$ModeleOllama   = '',
+    [string]$ModeleEnPlus   = '',
+    [switch]$PourExe,
+    [switch]$MemoireGraphique,
     [string]$VersionWhisper = 'v1.9.2'
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # la barre de progression d'Invoke-WebRequest ralentit énormément PowerShell 5.1
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+if ($PourExe -or $MemoireGraphique) {
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)   # l'installateur .exe lit cette sortie en UTF-8 (sinon les accents sont perdus)
+}
+if ($PourExe) {
+    $SansQuestions  = $true     # la configuration se fait ensuite dans Athena (accueil, Réglages > Clés et services)
+    $SansRaccourcis = $true     # l'installateur .exe crée lui-même les raccourcis (et les retire à la désinstallation)
+}
 
 # --- Adresses de téléchargement ---------------------------------------------------------------
 if ($VersionWhisper -eq 'latest') {
@@ -95,12 +115,14 @@ $Erreurs = New-Object System.Collections.Generic.List[string]
 function Write-Etape([string]$Texte) {
     Write-Host ''
     Write-Host "==> $Texte" -ForegroundColor Cyan
+    if ($PourExe) { Write-Host "@@ETAPE|$Texte" }
 }
 function Write-Ok([string]$Texte)    { Write-Host "    [OK] $Texte" -ForegroundColor Green }
 function Write-Passe([string]$Texte) { Write-Host "    [--] $Texte (déjà présent)" -ForegroundColor DarkGray }
 function Write-Info([string]$Texte)  { Write-Host "    $Texte" }
 function Write-Echec([string]$Texte) {
     Write-Host "    [ERREUR] $Texte" -ForegroundColor Red
+    if ($PourExe) { Write-Host "@@ERREUR|$Texte" }
     $script:Erreurs.Add($Texte)
 }
 
@@ -117,7 +139,18 @@ function Get-Fichier([string]$Url, [string]$Destination) {
     Write-Info "Téléchargement de $(Split-Path -Leaf $Destination)…"
 
     $Curl = Get-Command curl.exe -ErrorAction SilentlyContinue   # livré avec Windows 10 (1803+) et 11 : rapide, avec progression
-    if ($Curl) {
+    if ($PourExe) {
+        # Installateur .exe : téléchargement suivi (pourcentage), 3 essais.
+        for ($Essai = 1; ; $Essai++) {
+            try { Get-FichierSuivi $Url $Partiel (Split-Path -Leaf $Destination); break }
+            catch {
+                if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
+                if ($Essai -ge 3) { throw }
+                Write-Info "Nouvel essai ($($_.Exception.Message))…"
+                Start-Sleep -Seconds 2
+            }
+        }
+    } elseif ($Curl) {
         & $Curl.Source -L --fail --retry 3 --retry-delay 2 --progress-bar -o $Partiel $Url
         if ($LASTEXITCODE -ne 0) {
             if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
@@ -127,6 +160,64 @@ function Get-Fichier([string]$Url, [string]$Destination) {
         Invoke-WebRequest -Uri $Url -OutFile $Partiel -UseBasicParsing
     }
     Move-Item -Path $Partiel -Destination $Destination -Force
+}
+
+# Pour l'installateur .exe : télécharge en écrivant « @@PCT|n|nom » à chaque pour cent gagné (l'installateur en fait une barre).
+function Get-FichierSuivi([string]$Url, [string]$Partiel, [string]$Nom) {
+    $Req = [Net.HttpWebRequest]::Create($Url)
+    $Req.UserAgent = 'Athena-installateur'
+    $Req.Timeout = 30000
+    $Req.ReadWriteTimeout = 120000
+    $Rep = $Req.GetResponse()
+    try {
+        $Total = $Rep.ContentLength
+        $Entree = $Rep.GetResponseStream()
+        $Sortie = [IO.File]::Create($Partiel)
+        try {
+            $Tampon = New-Object byte[] 262144
+            $Lu = [long]0
+            $Dernier = -1
+            while (($N = $Entree.Read($Tampon, 0, $Tampon.Length)) -gt 0) {
+                $Sortie.Write($Tampon, 0, $N)
+                $Lu += $N
+                if ($Total -gt 0) {
+                    $Pct = [int][math]::Floor($Lu * 100 / $Total)
+                    if ($Pct -ne $Dernier) { $Dernier = $Pct; Write-Host "@@PCT|$Pct|$Nom" }
+                }
+            }
+        } finally { $Sortie.Close(); $Entree.Close() }
+        if ($Total -gt 0 -and $Lu -ne $Total) { throw "téléchargement incomplet ($Lu sur $Total octets)" }
+    } finally { $Rep.Close() }
+}
+
+# Pour l'installateur .exe : « ollama pull » par l'API du serveur, pour suivre la progression (le programme ollama l'écrit en couleurs sur une seule ligne).
+function Get-ModeleSuivi([string]$Adresse, [string]$Nom) {
+    $Req = [Net.HttpWebRequest]::Create("$Adresse/api/pull")
+    $Req.Method = 'POST'
+    $Req.ContentType = 'application/json'
+    $Req.Timeout = 30000
+    $Req.ReadWriteTimeout = 600000
+    $Corps = [Text.Encoding]::UTF8.GetBytes((@{ model = $Nom; stream = $true } | ConvertTo-Json -Compress))
+    $Flux = $Req.GetRequestStream(); $Flux.Write($Corps, 0, $Corps.Length); $Flux.Close()
+    $Rep = $Req.GetResponse()
+    try {
+        $Lecteur = New-Object IO.StreamReader($Rep.GetResponseStream(), [Text.Encoding]::UTF8)
+        $Totaux = @{}; $Faits = @{}; $Dernier = -1; $Fini = $false
+        while ($null -ne ($Ligne = $Lecteur.ReadLine())) {
+            if (-not $Ligne.Trim()) { continue }
+            $J = $Ligne | ConvertFrom-Json
+            if ($J.PSObject.Properties['error'] -and $J.error) { throw "Ollama : $($J.error)" }
+            if ($J.PSObject.Properties['digest'] -and $J.PSObject.Properties['total'] -and $J.total) {
+                $Totaux[$J.digest] = [double]$J.total
+                $Faits[$J.digest]  = if ($J.PSObject.Properties['completed']) { [double]$J.completed } else { 0.0 }
+                $T = ($Totaux.Values | Measure-Object -Sum).Sum
+                $Pct = [int][math]::Floor((($Faits.Values | Measure-Object -Sum).Sum) * 100 / $T)
+                if ($Pct -gt $Dernier) { $Dernier = $Pct; Write-Host "@@PCT|$Pct|$Nom" }      # jamais en arrière quand une couche s'ajoute
+            }
+            if ($J.PSObject.Properties['status'] -and $J.status -eq 'success') { $Fini = $true }
+        }
+        if (-not $Fini) { throw "téléchargement de $Nom interrompu" }
+    } finally { $Rep.Close() }
 }
 
 function Get-Archive([string]$Url, [string]$Nom) {
@@ -311,6 +402,12 @@ function New-Raccourci([string]$Dossier, [string]$Endroit) {
     } catch { Write-Info "Raccourci $Endroit non créé ($($_.Exception.Message)). Athena.bat marche quand même." }     # confort : pas une erreur d'installation
 }
 
+# --- Installateur .exe : il demande seulement la mémoire graphique (pour conseiller un modèle) ------------------
+if ($MemoireGraphique) {
+    Write-Host "@@VRAM|$((Get-MemoireGraphique).ToString([Globalization.CultureInfo]::InvariantCulture))"
+    exit 0
+}
+
 # --- Vérifications de départ -------------------------------------------------------------------
 Write-Host ''
 Write-Host 'Installation d''Athena' -ForegroundColor White
@@ -335,10 +432,12 @@ Write-Ok "Dossiers prêts dans $Racine"
 # --- Modèle de langage : choisi avant les longs téléchargements ------------------------------------
 $Config = Join-Path $App 'config.toml'
 $ConfigExistante = Test-Path $Config
-$ModeleEnPlus = ''                       # 2e modèle à télécharger (choix « les deux » de Select-Modele)
-if ($ModeleOllama -and $ModeleOllama -notmatch '^[\w./:-]+$') {
-    Write-Host "Nom de modèle invalide : $ModeleOllama" -ForegroundColor Red
-    exit 1
+# $ModeleEnPlus : 2e modèle à télécharger (-ModeleEnPlus, ou choix « les deux » de Select-Modele)
+foreach ($M in $ModeleOllama, $ModeleEnPlus) {
+    if ($M -and $M -notmatch '^[\w./:-]+$') {
+        Write-Host "Nom de modèle invalide : $M" -ForegroundColor Red
+        exit 1
+    }
 }
 if (-not $SansOllama) { Write-Etape 'Modèle de langage' }
 if ($ModeleOllama) {
@@ -522,8 +621,11 @@ if ($SansOllama) {
                 if (($Noms -contains $M -or $Noms -contains "${M}:latest") -and -not $Forcer) {
                     Write-Passe $M
                 } else {
-                    & $OllamaExe pull $M
-                    if ($LASTEXITCODE -ne 0) { throw "« ollama pull $M » a échoué" }
+                    if ($PourExe) { Get-ModeleSuivi $Adresse $M }
+                    else {
+                        & $OllamaExe pull $M
+                        if ($LASTEXITCODE -ne 0) { throw "« ollama pull $M » a échoué" }
+                    }
                     Write-Ok "$M installé"
                 }
             }
@@ -583,6 +685,7 @@ if ($SansQuestions) {
 Write-Host ''
 if ($Erreurs.Count -eq 0 -and $Manquants -eq 0) {
     Write-Host 'Installation terminée.' -ForegroundColor Green
+    if ($PourExe) { exit 0 }    # installateur .exe : la suite (ville, micro, clés) se fait dans l'accueil d'Athena
     Write-Host ''
     Write-Host 'Il reste à :'
     if (-not $ConfigFaite) { Write-Host '  - régler la recherche web, l''audio et la messagerie : double-clic sur Configurer.bat ;' }

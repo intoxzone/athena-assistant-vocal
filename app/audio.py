@@ -36,6 +36,21 @@ def list_audio_devices():
     return out
 
 
+def find_device(name, channels_key):
+    """Numéro de l'appareil portant ce nom (None = défaut de Windows) ; channels_key = "max_input_channels" ou "max_output_channels"."""
+    if not name: return None
+    try:
+        devices = sd.query_devices(); api = sd.default.hostapi
+    except Exception:
+        return None
+    candidates = [(i, d) for i, d in enumerate(devices) if d[channels_key] > 0]
+    for test in (lambda d: d["name"] == name and d["hostapi"] == api, lambda d: d["name"] == name,
+                 lambda d: name.lower() in d["name"].lower()):
+        for i, d in candidates:
+            if test(d): return i
+    return None
+
+
 # =====================================================================================
 #  ÉTAPE 2 : Whisper en serveur permanent
 # =====================================================================================
