@@ -51,9 +51,9 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 <tr>
 <td width="50%" valign="top">
 
-**⚙ Réglages** — une fenêtre à onglets (Audio, Lieu, Modèle, **Clés et services**, Routines, Affichage) : **tes clés d'API (Tavily, Brave, Jooble), tes boîtes mail, ton agenda Google et ton SearXNG**, chacun essayé avant d'être enregistré, chiffrés sur ton PC et utilisables tout de suite, sans relancer Athena ; micro et sortie audio (**test de la sortie, test du micro avec une barre de niveau, curseur de volume du micro**, et « s’enregistrer et s’écouter » : 4 secondes gardées en mémoire puis oubliées), liste des routines à lancer ou modifier, **ta ville** (recherche par nom, homonymes distingués), **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), affichage des compteurs. Le reste se règle dans `config.toml`.
+**⚙ Réglages** — une fenêtre à onglets (Audio, Lieu, Modèle, **Clés et services**, Routines, Affichage, À propos) : **tes clés d'API (Tavily, Brave, Jooble), tes boîtes mail, ton agenda Google et ton SearXNG**, chacun essayé avant d'être enregistré, chiffrés sur ton PC et utilisables tout de suite, sans relancer Athena ; micro et sortie audio (**test de la sortie, test du micro avec une barre de niveau, curseur de volume du micro**, et « s’enregistrer et s’écouter » : 4 secondes gardées en mémoire puis oubliées), liste des routines à lancer ou modifier, **ta ville** (recherche par nom, homonymes distingués), **choix du modèle** (`qwen3.5:9b` ou `qwen3.5:4b`, avec téléchargement suivi de celui qui manque), affichage des compteurs, et **les mises à jour** (onglet « À propos »). Le reste se règle dans `config.toml`.
 
-![Le panneau des réglages](docs/captures/Athena2.png)
+![La fenêtre des réglages, onglet « Clés et services »](docs/captures/Athena2.png)
 
 </td>
 <td width="50%" valign="top">
