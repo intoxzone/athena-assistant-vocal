@@ -32,7 +32,7 @@ jobs:
       INNO_SHA256: 9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732
     steps:
       - name: Recuperer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
           persist-credentials: false
@@ -87,7 +87,7 @@ jobs:
 
       - name: Garder l'installateur d'essai
         if: github.event_name != 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Athena-Setup-essai
           path: sortie/
