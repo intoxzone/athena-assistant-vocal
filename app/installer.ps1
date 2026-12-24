@@ -557,21 +557,48 @@ else {
 }
 
 # --- 7. Python ---------------------------------------------------------------------------------
+# pip dans le venv. Juste après l'installation de Python, un antivirus peut bloquer un instant ses fichiers tout neufs
+# (constaté le 24/12/2026 : échec sous l'installateur .exe, réussite à la main juste après) : 3 essais espacés.
+# Le message de chaque essai va dans le journal (installation.log pour l'installateur .exe).
+function Test-Pip([string]$Py) {
+    $null = Invoke-Discret { & $Py -m pip --version }
+    return ($LASTEXITCODE -eq 0)
+}
+function Install-Pip([string]$Py) {
+    if (Test-Pip $Py) { return }
+    for ($Essai = 1; $Essai -le 3; $Essai++) {
+        if ($Essai -gt 1) {
+            Write-Info "Nouvel essai dans $(5 * ($Essai - 1)) secondes…"
+            Start-Sleep -Seconds (5 * ($Essai - 1))
+        }
+        Write-Info "Installation de pip (essai $Essai sur 3)…"
+        & $Py -m ensurepip --upgrade --default-pip
+        $Code = $LASTEXITCODE
+        if ($Code -eq 0 -and (Test-Pip $Py)) { Write-Ok 'pip installé'; return }
+        Write-Info "pip : échec (code $Code), voir le message juste au-dessus."
+    }
+    throw 'pip n''a pas pu être installé dans le venv (message complet dans le journal)'
+}
+
 if ($SansPython) {
     Write-Etape 'Python : sauté (-SansPython)'
 } else {
     Write-Etape 'Python 3.12 : environnement et dépendances'
     $VenvPython = Join-Path $Venv 'Scripts\python.exe'
+    $env:PYTHONIOENCODING = 'utf-8'              # messages de Python et de pip lisibles dans le journal (accents)
+    $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
     try {
         if ((Test-Path $VenvPython) -and -not $Forcer) {
             Write-Passe 'venv'
         } else {
             if (-not $PythonExe) { throw 'venv impossible à créer sans Python 3.12' }
             Write-Info 'Création du venv…'
-            & $PythonExe -m venv $Venv
+            # Sans pip : en cas d'échec, « python -m venv » cache le vrai message d'ensurepip. pip est installé juste après.
+            & $PythonExe -m venv --without-pip $Venv
             if ($LASTEXITCODE -ne 0) { throw 'la création du venv a échoué' }
             Write-Ok 'venv créé'
         }
+        Install-Pip $VenvPython      # aussi pour un venv déjà là mais sans pip (installation précédente interrompue)
         Write-Info 'Installation des dépendances (requirements.txt)…'
         & $VenvPython -m pip install --upgrade pip --quiet --disable-pip-version-check
         & $VenvPython -m pip install -r (Join-Path $App 'requirements.txt') --disable-pip-version-check
@@ -658,7 +685,11 @@ $Attendus = [ordered]@{
     'vosk\vosk-model-small-fr-0.22'        = $VoskModele
     'silero\silero_vad.onnx'               = $SileroModele
 }
-if (-not $SansPython) { $Attendus['venv\Scripts\python.exe'] = Join-Path $Venv 'Scripts\python.exe' }
+if (-not $SansPython) {
+    $Attendus['venv\Scripts\python.exe'] = Join-Path $Venv 'Scripts\python.exe'
+    $Attendus['venv : pip']               = Join-Path $Venv 'Lib\site-packages\pip'
+    $Attendus['venv : PySide6 (fenêtre)']  = Join-Path $Venv 'Lib\site-packages\PySide6'
+}
 
 $Manquants = 0
 foreach ($Nom in $Attendus.Keys) {
