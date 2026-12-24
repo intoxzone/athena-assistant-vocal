@@ -89,6 +89,6 @@ jobs:
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v7
         with:
-          name: Athena-Setup-essai
+          name: Athena-Setup-${{ env.VERSION }}-essai
           path: sortie/
           retention-days: 7
