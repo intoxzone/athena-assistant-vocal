@@ -26,6 +26,7 @@ import time
 from urllib.parse import unquote
 
 import db
+import plateforme
 
 REPO = "intoxzone/athena-assistant-vocal"
 API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=15"
@@ -91,9 +92,10 @@ def is_git_install(app_dir=None):
 
 def install_kind(app_dir=None):
     """« git » (dossier de développement), « exe » (installée par Athena-Setup.exe : son désinstallateur unins000.exe est
-    dans le dossier principal) ou « zip » (Installer.bat)."""
+    dans le dossier principal), « zip » (Installer.bat) ou « linux » (install.sh : pas d'installation automatique)."""
     app_dir = app_dir or APP_DIR
     if is_git_install(app_dir): return "git"
+    if not plateforme.WINDOWS: return "linux"
     root = os.path.dirname(app_dir)
     try:
         if any(re.fullmatch(r"unins\d{3}\.exe", n, re.I) for n in os.listdir(root)): return "exe"
@@ -257,8 +259,7 @@ def clean_notes(text, limit=1500):
 # ------------------------------------------------------------------ téléchargement et installation
 def download_dir():
     """%LOCALAPPDATA%\\Temp\\Athena-maj (pas %TEMP% : chemin abrégé « NOM~1 » sur une session avec accent)."""
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "Temp", "Athena-maj")
+    return os.path.join(plateforme.temp_root(), "Athena-maj")
 
 
 def clean_downloads(current, dest_dir=None):

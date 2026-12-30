@@ -1,6 +1,7 @@
 """Briques graphiques (PySide6) de l'interface d'Athena : palette, icônes Material, cartes, boutons ronds, interrupteur, texte tronqué.
 Ce module ne connaît ni le moteur ni l'historique : il ne fait que dessiner. Les couleurs sont celles de l'ancienne interface (Flet)."""
 import os
+import sys
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QFontMetrics, QPainter, QPen
@@ -27,7 +28,7 @@ AGENDA_BG     = ("#303338", "#363A40")
 VEILLE_FIT_COLORS = {"ok": "#8BC48A", "limit": "#E6C26A", "no": "#E08A8A", "unknown": "#7C828B"}
 VEILLE_FIT_LABELS = {"ok": "tient", "limit": "limite", "no": "trop gros", "unknown": "taille ?"}
 MAIL_COLORS   = ("#6FA8DC", "#8BC48A", "#C9A0DC", "#E6C26A", "#E08A8A", "#7FC8C8")
-FONT = "Segoe UI"
+FONT = "Segoe UI" if sys.platform == "win32" else "Ubuntu"     # Linux : police d'Ubuntu (Qt prend une police proche si elle manque)
 
 # Icônes Material : codes lus dans la police elle-même (assets\\MaterialIcons-Regular.otf, licence Apache 2.0).
 # Attention : ce ne sont PAS les nombres de Flet (ils indexent une table interne de Flet), mais les vrais codes de caractère de la police.

@@ -16,6 +16,7 @@ import config
 import emploi
 import engine
 import mails
+import plateforme
 import recherche
 
 KEYS = (
@@ -100,7 +101,7 @@ def save_key(sid, value, tester=None):
     try:
         cles.write(env_name(sid), value)
     except (coffre.CoffreError, cles.db.Error) as e:
-        return result("erreur", f"Impossible d'enregistrer la clé ({type(e).__name__}) : le coffre de Windows ne répond pas.")
+        return result("erreur", f"Impossible d'enregistrer la clé ({type(e).__name__}) : {plateforme.COFFRE} ne répond pas.")
     after_key_change(sid)
     if state == "ok": return result("ok", f"Clé acceptée et enregistrée : {why}.", True)
     return result("reserve", f"Clé enregistrée, mais : {why}.", True)

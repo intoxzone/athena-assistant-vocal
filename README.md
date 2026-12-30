@@ -8,13 +8,14 @@
 Tu parles ou tu écris, Athena réfléchit sur ta carte graphique et te répond à l'écran et à voix haute.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+![Linux](https://img.shields.io/badge/Linux-version%20d%27essai-FCC624)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Modèle](https://img.shields.io/badge/mod%C3%A8le-Qwen%203.5%20via%20Ollama-F55A0D)
 ![Local](https://img.shields.io/badge/IA-100%20%25%20locale-2ea44f)
-![Version](https://img.shields.io/badge/version-0.13.2%20b%C3%AAta-F55A0D)
+![Version](https://img.shields.io/badge/version-0.14.0%20b%C3%AAta-F55A0D)
 ![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)
 
-[Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Mises à jour](#-mises-à-jour) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
+[Aperçu](#-aperçu) · [Fonctions](#-ce-quathena-sait-faire) · [Installation](#-installation) · [Linux](#-linux-version-dessai) · [Mises à jour](#-mises-à-jour) · [Confidentialité](#-confidentialité) · [Donner ton avis](#-tester-et-donner-son-avis)
 
 </div>
 
@@ -86,7 +87,7 @@ Une interface sombre et sobre : l'historique des discussions à gauche, la conve
 
 ### 🗓 Au quotidien
 
-- 🔁 **Routines** — une phrase enchaîne météo, agenda, mails, rappels, offres d'emploi, actualités ou News IA. Une routine d'exemple, « routine du matin », est fournie : modifie-la, supprime-la ou crée les tiennes dans **Mes routines** (phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long).
+- 🔁 **Routines** — une phrase enchaîne météo, agenda, mails, rappels, offres d'emploi, actualités ou News IA. Une routine d'exemple, « routine du matin » (météo, actualité politique en France, actualité dans le monde), est fournie : modifie-la, supprime-la ou crée les tiennes dans **Mes routines** (phrases, ordre des parties, sujets d'actualité limités à tes sites préférés, résumé court, normal ou long).
 - ⏰ **Minuteurs, rappels et réveils** — « minuteur de 10 minutes », « rappelle-moi demain à 9 h de… », « réveille-moi à 7 h 30 ». Le menu « Rappels » permet de les modifier ou de les supprimer.
 - 🌦 **Météo** — « va-t-il pleuvoir ce week-end ? », puis « et demain ? », « et les 3 prochains jours ? », « et à Bordeaux ? » ([Open-Meteo](https://open-meteo.com)). Carte avec une icône selon le temps. Réponse écrite par le code : pas d'invention.
 - 🧮 **Calculs, conversions et devises exacts** — « 17 % de 240 », « 5 miles en km », « 80 dollars en euros », TVA. Faits par le code : un petit modèle calcule mal.
@@ -130,12 +131,11 @@ flowchart LR
 
 | | Conseillé | Minimum |
 |---|---|---|
-| **Système** | Windows 11 | Windows 10 |
+| **Système** | Windows 11 | Windows 10, ou Linux en [version d'essai](#-linux-version-dessai) |
 | **Carte graphique** | 8 Go de mémoire → `qwen3.5:9b` (~6,4 Go) | moins de 8 Go → `qwen3.5:4b` (~3,6 Go), ou processeur seul (~15 s par réponse courte) |
-| **Python** | 3.12 (installé par l'installateur) | |
+| **Python** | 3.12 (installé par l'installateur) | sous Linux : celui du système, 3.11 ou plus récent |
 
-- **Windows uniquement** : registre Windows, lanceurs `.bat`, démarrage d'Ollama.
-- Testé sur Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT 8 Go, et sur une RX 580 8 Go avec `qwen3.5:4b`.
+- Testé sous Windows sur Ryzen 7 5700X, 32 Go de RAM, AMD Radeon RX 6650 XT 8 Go, et sur une RX 580 8 Go avec `qwen3.5:4b`. Sous Linux, voir la [partie dédiée](#-linux-version-dessai).
 - Sur une carte de 8 Go, la mémoire graphique est la ressource critique : Whisper tourne donc volontairement sur le processeur, pour la laisser au modèle.
 - `qwen3.5:4b` est plus rapide, mais il se trompe plus souvent, surtout en résumant les mails.
 - Pour changer de modèle : **⚙ Réglages > onglet Modèle**. Athena télécharge celui qui manque (barre de progression), puis passe de l'un à l'autre en quelques secondes, sans perdre ta discussion. Pratique pour passer au `qwen3.5:4b` pendant un jeu ou un enregistrement, qui prennent eux aussi de la mémoire graphique.
@@ -312,19 +312,52 @@ Sans réponse de ta part, tout cela est gardé. La liste complète s'affiche ava
 
 </details>
 
+## 🐧 Linux (version d'essai)
+
+Athena tourne aussi sous Linux, avec le même code et les mêmes fonctions. Elle a été essayée sur **Ubuntu 26.04** (GNOME), **Linux Mint** (Cinnamon) et **Debian 13** (GNOME). Le script d'installation est fait pour Debian, Ubuntu et leurs dérivées (`apt`).
+
+**1.** Télécharge le ZIP (bouton **Code › Download ZIP**, ou « Source code (zip) » d'une [version](https://github.com/intoxzone/athena-assistant-vocal/releases)) et décompresse-le dans ton dossier personnel. Renomme le dossier obtenu en `Athena`. Prévois une dizaine de Go d'espace libre.
+
+**2.** Ouvre un terminal et lance l'installation avec ton compte habituel (pas en root, pas avec `sudo`) :
+
+```bash
+cd ~/Athena
+bash install.sh
+```
+
+Le script demande le mot de passe de ta session pour installer les paquets qui manquent, puis il installe Ollama, compile Whisper sur ton PC et télécharge les modèles. S'il est interrompu, relance-le : ce qui est déjà fait est sauté.
+
+**3.** Lance **« Athena »** depuis la liste des applications, ou avec `bash ~/Athena/Athena.sh`.
+
+| Tu veux… | Commande, dans le dossier d'Athena |
+|---|---|
+| choisir un autre modèle dès l'installation | `bash install.sh --modele qwen3.5:4b` |
+| voir les messages d'Athena en direct | `bash Athena.sh --console` |
+| vérifier l'installation et préparer un rapport | `bash Diagnostic.sh` |
+| voir ce que la désinstallation supprimerait | `bash desinstaller.sh --simulation` |
+| désinstaller | `bash desinstaller.sh` |
+
+**Ce qui change par rapport à Windows :**
+- tes clés et tes échanges privés sont chiffrés avec une clé gardée dans le **trousseau de ton bureau** (GNOME Keyring, par exemple) ;
+- les mises à jour se font à la main : remplace les fichiers par ceux du nouveau ZIP, puis relance `bash install.sh` ;
+- sans carte graphique reconnue par Ollama, le modèle tourne sur le processeur : les réponses sont lentes, choisis `qwen3.5:4b`.
+
+À titre d'exemple, `qwen3.5:9b` écrit environ 47 tokens par seconde sous Linux Mint avec une AMD Radeon RX 6650 XT. Les détails sont dans `LISEZMOI-LINUX.txt` et dans la partie 8 de la page « Aides ». Tu l'essaies sur une autre distribution ? [Dis-moi ce que ça donne](#-tester-et-donner-son-avis).
+
 ## 🔄 Mises à jour
 
 Athena vérifie toute seule s'il existe une nouvelle version, **une fois par jour au plus**, et l'affiche par une pastille orange **« Mise à jour »** en haut de la fenêtre. Tout se passe dans **⚙ Réglages › À propos** : version installée, nouveautés de la nouvelle version, bouton **« Vérifier maintenant »**, et un interrupteur pour couper la vérification automatique. Athena demande seulement à GitHub la liste des versions publiées : rien de personnel n'est envoyé.
 
 - **Installée avec l'`.exe`** : le bouton **« Installer la mise à jour »** (un 2e clic confirme) télécharge l'installateur de la nouvelle version, **vérifie son empreinte** (s'il a été abîmé ou modifié, rien n'est installé), ferme Athena, installe la mise à jour, puis rouvre Athena. Compte une minute environ.
 - **Installée avec le ZIP** : le bouton télécharge le nouvel installateur `.exe`. Lance-le et choisis **le même dossier** que ton Athena actuelle.
+- **Sous Linux** : Athena prévient, mais la mise à jour se fait à la main (voir [Linux](#-linux-version-dessai)).
 - **Installée avec `git clone`** : `git pull` dans le dossier, puis relance Athena.
 
 Dans tous les cas, **tes données sont gardées** : réglages (`config.toml`), discussions, rappels, routines, clés (`athena.db`) et modèles. Une mise à jour ne remplace que le code.
 
 ## 🔐 Secrets
 
-**Le plus simple : ⚙ Réglages > Clés et services.** Colle une clé, clique sur « Enregistrer et tester » : Athena l'essaie, puis la garde **chiffrée par le coffre de Windows** dans `app/athena.db` (seul ton compte Windows, sur ce PC, peut la relire). Une clé refusée n'est pas enregistrée ; une carte n'affiche que les 4 derniers caractères. Le même onglet sert aux boîtes mail (Gmail, Proton, OVH ou autre : le serveur se remplit tout seul, la connexion est essayée en lecture seule), à l'agenda Google et à SearXNG.
+**Le plus simple : ⚙ Réglages > Clés et services.** Colle une clé, clique sur « Enregistrer et tester » : Athena l'essaie, puis la garde **chiffrée par le coffre de Windows** dans `app/athena.db` (seul ton compte Windows, sur ce PC, peut la relire ; sous Linux, avec le trousseau de ton bureau). Une clé refusée n'est pas enregistrée ; une carte n'affiche que les 4 derniers caractères. Le même onglet sert aux boîtes mail (Gmail, Proton, OVH ou autre : le serveur se remplit tout seul, la connexion est essayée en lecture seule), à l'agenda Google et à SearXNG.
 
 Les anciennes méthodes marchent toujours : `Configurer.bat`, ou une variable d'environnement Windows créée une fois, par exemple :
 
@@ -372,7 +405,7 @@ L'autorisation est gardée chiffrée dans `app/athena.db` (un ancien `agenda_tok
 - **Documents joints** : leur contenu ne va qu'au modèle local, jamais à un service sur Internet. Le nom du fichier et son contenu ne sont pas écrits dans les logs.
 - **Sorties vers Internet** : Tavily, Brave (et son compteur officiel) ou ton instance SearXNG, selon ceux que tu as configurés (tes recherches web), Open-Meteo (seuls les coordonnées de la météo et le nom de ville que tu cherches sont envoyés), les taux de change de la Banque centrale européenne (Frankfurter), le serveur IMAP de tes boîtes, Google Calendar si tu l'actives, et les listes publiques de modèles et d'articles pour « News IA ».
 - **Le journal `athena.log`** (à côté de `Installer.bat`) reste sur ton PC. Il contient les phrases dictées, les réponses lues à voix haute (sauf mails et agenda), tes recherches et l'adresse des pages lues.
-- **Tes données** (réglages de l'interface, discussions, rappels, routines, compteurs) sont dans un seul fichier, `app/athena.db` (base SQLite, rien à installer). Les échanges privés gardés en entier (mails, agenda, documents joints) y sont **chiffrés par le coffre de Windows** : seul ton compte Windows, sur ce PC, peut les relire. Les anciens fichiers `.json` sont importés automatiquement au premier lancement, puis gardés en `.json.migre`.
+- **Tes données** (réglages de l'interface, discussions, rappels, routines, compteurs) sont dans un seul fichier, `app/athena.db` (base SQLite, rien à installer). Les échanges privés gardés en entier (mails, agenda, documents joints) y sont **chiffrés par le coffre de Windows** : seul ton compte Windows, sur ce PC, peut les relire (sous Linux : la clé est dans le trousseau de ton bureau). Les anciens fichiers `.json` sont importés automatiquement au premier lancement, puis gardés en `.json.migre`.
 - **Tes clés et mots de passe** enregistrés dans Athena sont eux aussi dans `athena.db`, chiffrés de la même façon. Ce chiffrement protège contre une copie du fichier (sauvegarde, clé USB, autre compte Windows), pas contre un programme qui tourne déjà sous ton compte.
 - Les fichiers personnels (`config.toml`, `athena.db`, `athena.log`) sont ignorés par Git. Ne les publie jamais.
 
@@ -387,7 +420,7 @@ L'autorisation est gardée chiffrée dans `app/athena.db` (un ancien `agenda_tok
 
 ## 🤝 Tester et donner son avis
 
-Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur. Pour un problème, joins le rapport de **`Diagnostic.bat`** : il donne d'un coup ta carte graphique, ton installation et les dernières erreurs.
+Athena a besoin d'être essayée sur d'autres PC que le mien. Ton retour m'intéresse, **même en deux lignes et même si rien n'a marché** : onglet **Issues**, puis **New issue**. Deux formulaires courts t'y attendent, l'un pour un problème, l'autre pour un avis. Pas besoin d'être développeur. Pour un problème, joins le rapport de **`Diagnostic.bat`** (`Diagnostic.sh` sous Linux) : il donne d'un coup ta carte graphique, ton installation et les dernières erreurs.
 
 Pour discuter, poser une petite question ou demander un coup de main en direct, rejoins aussi le **[Discord d'Athena](https://discord.gg/mXRNDkwxaV)**. Les messages y sont lus par tous les membres : n'y colle jamais de clé, de mot de passe ni `athena.log` en entier.
 
@@ -397,7 +430,7 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 <details>
 <summary><b>🗂 Structure du code</b></summary>
 
-À la racine se trouvent les cinq fichiers à double-cliquer de la version ZIP (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Diagnostic.bat`, `Desinstaller.bat`). Tout le reste est dans `app/` :
+À la racine se trouvent les cinq fichiers à double-cliquer de la version ZIP (`Installer.bat`, `Configurer.bat`, `Athena.bat`, `Diagnostic.bat`, `Desinstaller.bat`) et leurs équivalents pour Linux (`install.sh`, `Athena.sh`, `Diagnostic.sh`, `desinstaller.sh`). Tout le reste est dans `app/` :
 
 | Fichier | Rôle |
 |---|---|
@@ -421,7 +454,8 @@ Pour discuter, poser une petite question ou demander un coup de main en direct, 
 | `tavily.py` | recherche de secours Tavily |
 | `usage.py` | compteur mensuel des recherches Brave |
 | `db.py` | base de données locale `athena.db` (SQLite) et import des anciens fichiers `.json` |
-| `coffre.py` | chiffrement par le coffre de Windows (DPAPI) : échanges privés, clés et mots de passe |
+| `plateforme.py` | différences entre Windows et Linux, réunies à un seul endroit |
+| `coffre.py` | chiffrement par le coffre de Windows (DPAPI) ou le trousseau de Linux : échanges privés, clés et mots de passe |
 | `meteo.py` | météo à la demande (Open-Meteo) |
 | `calcul.py` | calculs, conversions d'unités et de devises |
 | `logs.py` | horodatage de la console |

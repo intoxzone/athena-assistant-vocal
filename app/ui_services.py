@@ -14,13 +14,14 @@ from PySide6.QtWidgets import QLabel, QLineEdit, QStackedWidget, QWidget
 
 import engine
 import meteo
+import plateforme
 import services
 from qtkit import *
 
 HELP_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "aide.html")
 LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "athena-qt.png")
 STATE_COLORS = {"ok": VEILLE_FIT_COLORS["ok"], "reserve": VEILLE_FIT_COLORS["limit"], "erreur": VEILLE_FIT_COLORS["no"], "info": TEXT_2}
-SOURCE_TEXT = {"athena": "gardée dans Athena (chiffrée)", "windows": "variable de Windows (setx)",
+SOURCE_TEXT = {"athena": "gardée dans Athena (chiffrée)", "windows": plateforme.VARIABLE + (" (setx)" if plateforme.WINDOWS else ""),
                "illisible": "illisible ici (chiffrée sur un autre PC ou une autre session) : saisis-la de nouveau"}
 DEFAULT_AUDIO = "__defaut__"
 
@@ -105,7 +106,7 @@ class ServicesMixin:
     # ------------------------------------------------------------------ la page
     def _page_services(self, lay):
         self.sv_keys, self.sv_mail_edit = {}, None
-        lay.addWidget(Text("Les clés et mots de passe des services qu'Athena utilise. Ils sont gardés chiffrés sur ce PC : seul ton compte Windows "
+        lay.addWidget(Text(f"Les clés et mots de passe des services qu'Athena utilise. Ils sont gardés chiffrés sur ce PC : seul {plateforme.COMPTE} "
                            "peut les relire. Chaque clé est essayée avant d'être enregistrée, et elle sert tout de suite, sans relancer Athena.", 14, TEXT_2, wrap=True))
         guide = self.sv_btn("Guide pas à pas (créer ses clés)", strong=False, icon="help_outline", height=34)
         guide.clicked.connect(lambda: open_help("services") or self.flash_hint("La page d'aide est introuvable (assets\\aide.html)."))
@@ -121,7 +122,7 @@ class ServicesMixin:
         self.sv_section(lay, "AVANCÉ", "Seulement si tu as ton propre serveur de recherche, ou pour le compteur officiel de Brave.")
         self._sv_searx_card(lay)
         lay.addWidget(self._sv_key_card(services.key_spec("brave_admin")))
-        lay.addWidget(Text("Une clé créée avant avec setx ou Configurer.bat continue de marcher ; une clé enregistrée ici passe avant elle.", 12, TEXT_2, wrap=True))
+        lay.addWidget(Text(plateforme.ANCIENNES_CLES, 12, TEXT_2, wrap=True))
 
     def refresh_services(self):
         for sid in self.sv_keys: self._sv_key_refresh(sid)
@@ -294,7 +295,7 @@ class ServicesMixin:
             h.addWidget(Icon("mail_outline", 20, ACCENT))
             col = QWidget(); vl = vlay(col, (0, 0, 0, 0), 1)
             vl.addWidget(Text(str(a["nom"] or ""), 15, TEXT, 600))
-            pwd = {"athena": "mot de passe enregistré", "windows": "mot de passe (variable de Windows)",
+            pwd = {"athena": "mot de passe enregistré", "windows": f"mot de passe ({plateforme.VARIABLE})",
                    "illisible": "mot de passe illisible : à saisir de nouveau"}.get(a["password"], "mot de passe manquant")
             vl.addWidget(Text(f"{a['utilisateur']} · {a['serveur']} · {pwd}", 12, TEXT_2 if a["password"] in ("athena", "windows") else STATE_COLORS["reserve"], wrap=True))
             h.addWidget(col, 1)
@@ -603,7 +604,7 @@ class OnboardingMixin:
                 try: audio.play_sound(samples, sr, device=audio.find_device(name, "max_output_channels"))
                 except audio.sd.PortAudioError:
                     audio.play_sound(samples, sr, device=None)
-                    return services.result("reserve", "Cette sortie ne répond pas : le son est passé par la sortie par défaut de Windows.")
+                    return services.result("reserve", f"Cette sortie ne répond pas : le son est passé par la sortie par défaut {plateforme.DEFAUT}.")
             except Exception as e:
                 return services.result("erreur", f"Impossible de jouer un son ({type(e).__name__}).")
             return services.result("ok", "Tu as entendu deux notes ? Alors c'est la bonne sortie.")

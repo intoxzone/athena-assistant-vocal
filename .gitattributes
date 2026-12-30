@@ -1,3 +1,4 @@
 # Les scripts Windows gardent leurs fins de ligne Windows, aussi dans le ZIP telecharge depuis GitHub
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+*.sh text eol=lf

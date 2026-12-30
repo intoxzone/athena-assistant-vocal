@@ -281,6 +281,10 @@ class AboutMixin:
         hint = ""
         if kind == "git":
             hint = "Installation de développement (dossier Git) : elle se met à jour avec Git, pas avec l'installateur."
+        elif kind == "linux":
+            hint = ("Sous Linux, la mise à jour ne s'installe pas toute seule : télécharge le code de la nouvelle version (archive ZIP), "
+                    f"décompresse-le à la place de l'ancien dans {maj.ROOT_DIR}, puis relance install.sh. "
+                    "Tes réglages, discussions, clés et modèles sont gardés." if avail else "")
         elif avail and not lat.get("setup"):
             hint = "L'installateur de cette version n'est pas encore prêt (GitHub le fabrique dans les minutes qui suivent sa publication) : réessaie un peu plus tard."
         elif avail and act == "install":

@@ -1,7 +1,6 @@
 """Interface d'Athena en PySide6 (Qt) : même dessin, mêmes réglages et mêmes comportements que l'ancienne interface Flet (ui.py), avec en plus
 le glisser-déposer natif d'un document. Le moteur (engine.py) est inchangé : il parle à l'interface par les mêmes fonctions de rappel."""
 import copy
-import ctypes
 import datetime
 import math
 import os
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout
                                QVBoxLayout, QWidget, QLabel)
 
 import engine
+import plateforme
 import meteo
 import history
 import documents
@@ -394,8 +394,7 @@ class ListInner(QWidget):
 
 def _mouse_down():
     """Bouton gauche enfoncé ? (demandé à Windows : pendant le déplacement d'une fenêtre, Qt ne le sait pas)"""
-    try: return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
-    except Exception: return False
+    return plateforme.left_button_down()
 
 
 class AthenaWindow(ui_services.ServicesMixin, ui_services.OnboardingMixin, ui_maj.AboutMixin, QMainWindow):
@@ -648,7 +647,7 @@ class AthenaWindow(ui_services.ServicesMixin, ui_services.OnboardingMixin, ui_ma
         ib = hlay(self.input_bar, (8, 8, 8, 8), 8)
         self.attach_btn = CircleButton("attach_file", SURFACE_2, 22, ICON_GREY,
             "Joindre un document (PDF, Word, Excel, PowerPoint, texte) : Athena le lit et répond à tes questions dessus (il reste sur ton PC). "
-            "Autres moyens : glisse-le dans la fenêtre, copie un fichier dans l'Explorateur puis Ctrl+V ici, ou colle son chemin.")
+            f"Autres moyens : glisse-le dans la fenêtre, copie un fichier dans {plateforme.EXPLORATEUR} puis Ctrl+V ici, ou colle son chemin.")
         self.attach_btn.clicked.connect(self.attach_click)
         self.mic_btn = CircleButton("mic_off", SURFACE_2, 22, ICON_GREY); self.mic_btn.clicked.connect(self.toggle_mic)
         self.text_input = FileField(self.paste_files)
@@ -953,7 +952,7 @@ class AthenaWindow(ui_services.ServicesMixin, ui_services.OnboardingMixin, ui_ma
                 try: audio.play_sound(samples, sr, device=audio.find_device(name, "max_output_channels"))
                 except audio.sd.PortAudioError:
                     audio.play_sound(samples, sr, device=None)
-                    self.ui_queue.put(("mic_msg", "Cette sortie ne répond pas : le son est passé par la sortie par défaut de Windows."))
+                    self.ui_queue.put(("mic_msg", f"Cette sortie ne répond pas : le son est passé par la sortie par défaut {plateforme.DEFAUT}."))
             except Exception as e:
                 self.ui_queue.put(("mic_msg", f"Impossible de jouer un son ({type(e).__name__})."))
         threading.Thread(target=work, daemon=True).start()
@@ -2680,7 +2679,7 @@ class AthenaWindow(ui_services.ServicesMixin, ui_services.OnboardingMixin, ui_ma
         devices = engine.list_audio_devices()
         self._default_in = devices.get("default_input") or ""
         for dd, names, cur in ((dd_in, devices["input"], self.audio_in), (dd_out, devices["output"], self.audio_out)):
-            dd.clear(); dd.addItem("Par défaut de Windows", DEFAULT_KEY)
+            dd.clear(); dd.addItem(f"Par défaut {plateforme.DEFAUT}", DEFAULT_KEY)
             for n in names: dd.addItem(n, n)
             i = dd.findData(cur) if cur in names else 0
             dd.setCurrentIndex(max(0, i))
@@ -2896,12 +2895,8 @@ APP_MUTEX = "Athena-assistant-local"      # même nom que « AppMutex » de inst
 
 
 def hold_app_mutex():
-    """Signale à Windows qu'Athena est ouverte (l'installateur et sa mise à jour demandent alors de la fermer)."""
-    try:
-        import ctypes
-        return ctypes.windll.kernel32.CreateMutexW(None, False, APP_MUTEX) or None
-    except (AttributeError, OSError):
-        return None
+    """Signale qu'Athena est ouverte (sous Windows, l'installateur et sa mise à jour demandent alors de la fermer)."""
+    return plateforme.single_instance(APP_MUTEX)
 
 
 def main():
@@ -2913,6 +2908,7 @@ def main():
     logs.install()                       # l'heure en début de chaque ligne de la console
     app = QApplication.instance() or QApplication(sys.argv)
     app._athena_mutex = hold_app_mutex()                       # gardé ouvert jusqu'à la fermeture d'Athena
+    if not plateforme.WINDOWS: app.setDesktopFileName("athena")   # Linux (Wayland) : relie la fenêtre au raccourci athena.desktop (son icône)
     install_french(app)
     app.setFont(make_font(14))
     app.setStyleSheet(f"QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px 8px; font-size: 13px; }}")

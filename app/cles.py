@@ -12,6 +12,7 @@ import time
 
 import coffre
 import db
+import plateforme
 
 _lock = threading.RLock()
 _cache = {}                       # nom → valeur déchiffrée (vidé à chaque écriture ou suppression)
@@ -41,7 +42,7 @@ def read(name):
             except (coffre.CoffreError, UnicodeDecodeError):
                 if name not in _warned:
                     _warned.add(name)
-                    print(f"[Clés] {name} illisible (chiffrée sur un autre PC ou une autre session Windows) : à saisir de nouveau dans les réglages.")
+                    print(f"[Clés] {name} illisible (chiffrée sur un autre PC ou {plateforme.AUTRE_SESSION}) : à saisir de nouveau dans les réglages.")
         _cache[key] = value
         return value
 
@@ -86,33 +87,13 @@ def names():
 
 # ------------------------------------------------------------------ variables de Windows (setx, Configurer.bat)
 def windows_value(name):
-    """Variable d'environnement du processus, sinon relue dans le registre de Windows (HKCU\\Environment, là où `setx` l'écrit)."""
-    value = os.environ.get(name)
-    if value: return value
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            value, kind = winreg.QueryValueEx(key, name)
-        if kind == winreg.REG_EXPAND_SZ: value = os.path.expandvars(value)
-        return value if isinstance(value, str) and value else None
-    except (ImportError, OSError):
-        return None
+    """Variable d'environnement du processus ; sous Windows, sinon relue dans le registre (HKCU\\Environment, là où `setx` l'écrit)."""
+    return plateforme.user_variable(name)
 
 
 def remove_windows(name):
-    """Supprime la variable de Windows (comme si elle n'avait jamais été créée avec setx). Retourne True si elle existait."""
-    existed = bool(os.environ.pop(name, None))
-    try:
-        import ctypes
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as key:
-            winreg.DeleteValue(key, name)
-        existed = True
-        try: ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, ctypes.c_wchar_p("Environment"), 0x0002, 2000, None)
-        except Exception: pass
-    except (ImportError, OSError):
-        pass
-    return existed
+    """Supprime la variable (sous Windows : comme si elle n'avait jamais été créée avec setx). Retourne True si elle existait."""
+    return plateforme.remove_user_variable(name)
 
 
 # ------------------------------------------------------------------ ce qu'utilise le reste d'Athena

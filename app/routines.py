@@ -149,7 +149,7 @@ def example_routines():
         part = new_part("actu")
         part.update(titre=titre, recherche=recherche, periode="jour", longueur="normale")
         return part
-    parts = [new_part("meteo"), dict(new_part("agenda"), jour="aujourdhui"), new_part("mails"), new_part("emploi"),
+    parts = [new_part("meteo"),
              actu("Actualité politique en France", "actualité politique France aujourd'hui"),
              actu("Actualité dans le monde", "actualité internationale monde aujourd'hui")]
     return [{"id": "exemple-matin", "nom": "Routine du matin", "phrases": ["routine du matin", "routine matinale"], "parties": parts}]

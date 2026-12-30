@@ -33,6 +33,7 @@
   details { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 16px; margin:10px 0; }
   summary { cursor:pointer; font-weight:600; }
   details[open] summary { margin-bottom:6px; }
+  .tux { height:1.15em; width:auto; vertical-align:-0.2em; margin-right:6px; }
   footer { color:var(--text2); font-size:14px; margin-top:48px; text-align:center; }
 </style>
 </head>
@@ -54,18 +55,19 @@
     <li><a href="#verifier">Vérifier que tout marche</a></li>
     <li><a href="#faq">Questions fréquentes</a></li>
     <li><a href="#issues">Demander de l'aide ou donner ton avis</a> (<a href="#discord">Discord</a>, GitHub)</li>
+    <li><a href="#linux"><svg class="tux" viewBox="0 0 24 28" aria-hidden="true"><path d="M12 1.2C7.6 1.2 6.2 5 6.4 8.6c.1 2.2-1.6 4.1-2.7 6.6C2.3 18.4 2.6 22.6 5.4 24.6h13.2c2.8-2 3.1-6.2 1.7-9.4-1.1-2.5-2.8-4.4-2.7-6.6.2-3.6-1.2-7.4-5.6-7.4z" fill="#141518" stroke="#A9AEB6" stroke-width=".9"/><path d="M12 10.6c-3.6 0-5.4 4.2-5.4 8 0 3 1.4 5.4 5.4 5.4s5.4-2.4 5.4-5.4c0-3.8-1.8-8-5.4-8z" fill="#F4F4F2"/><ellipse cx="10.1" cy="6.3" rx="1.5" ry="1.9" fill="#fff"/><ellipse cx="13.9" cy="6.3" rx="1.5" ry="1.9" fill="#fff"/><circle cx="10.5" cy="6.7" r=".75" fill="#141518"/><circle cx="13.5" cy="6.7" r=".75" fill="#141518"/><path d="M9.2 9.1c1.6-.9 4-.9 5.6 0-.6 1.5-1.6 2.3-2.8 2.3s-2.2-.8-2.8-2.3z" fill="#F2B21C"/><path d="M3.2 25.4c0-1.6 1.6-2.6 3.4-2.2 1.6.4 2.6 1.4 2.4 2.4-.2 1.1-2 1.4-3.4 1.4s-2.4-.4-2.4-1.6zM20.8 25.4c0-1.6-1.6-2.6-3.4-2.2-1.6.4-2.6 1.4-2.4 2.4.2 1.1 2 1.4 3.4 1.4s2.4-.4 2.4-1.6z" fill="#F2B21C"/></svg>Athena sous Linux (version d'essai)</a></li>
   </ol>
 </div>
 
 <h2 id="cle">1. C'est quoi, une clé API ?</h2>
 <p>Une <b>clé API</b> est une sorte de mot de passe qu'un service en ligne (Tavily, Jooble, Brave…) te donne pour qu'un programme, ici Athena, puisse l'utiliser en ton nom. Elle ressemble à une longue suite de lettres et de chiffres.</p>
-<p>Athena garde tes clés et tes mots de passe <b>chiffrés</b> sur ton PC, avec le coffre de Windows : seul ton compte Windows, sur ce PC, peut les relire. Une copie de ses fichiers ailleurs (clé USB, sauvegarde, autre compte) ne montre que des données illisibles. Ils ne servent qu'au service concerné et ne sont jamais écrits dans le journal.</p>
+<p>Athena garde tes clés et tes mots de passe <b>chiffrés</b> sur ton PC, avec le coffre de Windows (sous Linux : le trousseau de ton bureau) : seul ton compte, sur ce PC, peut les relire. Une copie de ses fichiers ailleurs (clé USB, sauvegarde, autre compte) ne montre que des données illisibles. Ils ne servent qu'au service concerné et ne sont jamais écrits dans le journal.</p>
 <div class="note warn">
   <b>Règles de sécurité</b>
   <ul>
     <li>Ne donne jamais une clé à quelqu'un, ne la colle ni sur Discord, ni dans un message, ni dans un signalement GitHub, ni dans une conversation avec une IA.</li>
     <li>Si une clé a fuité : supprime-la sur le site du service, crée-en une nouvelle et remplace l'ancienne (voir plus bas).</li>
-    <li>Le rapport de <code>Diagnostic.bat</code> dit seulement si une clé est « définie » : il ne la montre jamais.</li>
+    <li>Le rapport de <code>Diagnostic.bat</code> (<code>Diagnostic.sh</code> sous Linux) dit seulement si une clé est « définie » : il ne la montre jamais.</li>
   </ul>
 </div>
 
@@ -88,7 +90,7 @@
   <li>Relance Athena.</li>
 </ol>
 </details>
-<details><summary>À la main, avec setx</summary>
+<details><summary>À la main, avec setx (Windows)</summary>
 <ol>
   <li>Fais un clic droit sur le bouton <b>Démarrer</b> de Windows, puis choisis <b>Terminal</b> (ou <b>Windows PowerShell</b>).</li>
   <li>Tape la commande ci-dessous en remplaçant le nom de la variable et la valeur (garde les guillemets), puis <kbd>Entrée</kbd> :
@@ -97,6 +99,15 @@
 </ol>
 <p>Pour la <b>supprimer</b> :</p>
 <pre><code>[Environment]::SetEnvironmentVariable("ATHENA_TAVILY_KEY", $null, "User")</code></pre>
+</details>
+<details><summary>À la main, sous Linux (variable d'environnement)</summary>
+<p>Sous Linux, préfère l'onglet « Clés et services » : la clé y est chiffrée. Une variable d'environnement, elle, est écrite en clair dans un fichier de ton dossier personnel.</p>
+<ol>
+  <li>Ouvre un terminal et tape (en remplaçant la valeur, garde les guillemets) :
+<pre><code>echo 'export ATHENA_TAVILY_KEY="colle-ta-clé-ici"' &gt;&gt; ~/.profile</code></pre></li>
+  <li>Ferme ta session et rouvre-la (ou redémarre le PC), puis relance Athena.</li>
+</ol>
+<p>Pour la <b>supprimer</b> : ouvre le fichier <code>~/.profile</code> avec l'éditeur de texte (fichier caché : <kbd>Ctrl</kbd>+<kbd>H</kbd> dans le gestionnaire de fichiers pour le voir), efface la ligne <code>export ATHENA_…</code>, enregistre, puis ferme ta session et rouvre-la.</p>
 </details>
 
 <h2 id="services">4. Quelle clé pour quelle fonction ?</h2>
@@ -199,7 +210,7 @@
 
 <h2 id="verifier">5. Vérifier que tout marche</h2>
 <ol>
-  <li>Double-clique sur <b><code>Diagnostic.bat</code></b> (dans le dossier principal d'Athena). Le rapport s'ouvre dans le Bloc-notes.</li>
+  <li>Double-clique sur <b><code>Diagnostic.bat</code></b> (dans le dossier principal d'Athena). Le rapport s'ouvre dans le Bloc-notes. Sous Linux, tape dans un terminal <code>bash ~/Athena/Diagnostic.sh</code> : le rapport <code>diagnostic.txt</code> est écrit dans le dossier Athena.</li>
   <li>Cherche la partie « Recherche web et services » : chaque clé doit être <b>définie</b>. Dans Athena, l'onglet ⚙ &gt; Clés et services affiche aussi « ● Définie » sur chaque carte.</li>
   <li>Pose une question qui demande une recherche (« quelle est l'actualité aujourd'hui ? ») : des cartes « Sources » doivent apparaître sous la réponse.</li>
 </ol>
@@ -218,13 +229,14 @@
   <p>Tavily et Jooble : non, il n'y a pas de carte bancaire. Brave : la partie gratuite suffit pour un usage personnel et Athena s'arrête d'elle-même près de la limite ; vérifie seulement qu'aucun rechargement automatique n'est activé dans ton compte Brave.</p>
 </details>
 <details><summary>Mes clés et mes mails partent-ils ailleurs ?</summary>
-  <p>Tes clés restent sur ton PC (chiffrées dans Athena, ou dans les variables de Windows) et ne servent qu'à parler au service concerné. Le contenu de tes mails, de ton agenda et de tes documents ne va qu'au modèle qui tourne sur ton PC. Seules tes recherches web partent chez Tavily, Brave ou ton SearXNG.</p>
+  <p>Tes clés restent sur ton PC (chiffrées dans Athena, ou dans tes variables d'environnement) et ne servent qu'à parler au service concerné. Le contenu de tes mails, de ton agenda et de tes documents ne va qu'au modèle qui tourne sur ton PC. Seules tes recherches web partent chez Tavily, Brave ou ton SearXNG.</p>
 </details>
 <details><summary>Comment mettre Athena à jour ?</summary>
   <p>Athena te prévient toute seule par une pastille orange <b>« Mise à jour »</b> en haut de la fenêtre (elle vérifie une fois par jour au plus). Clique dessus, ou ouvre <b>⚙ &gt; À propos</b>, puis :</p>
   <ul>
     <li>Installée avec <code>Athena-Setup.exe</code> : clique sur <b>« Installer la mise à jour »</b>, puis encore une fois pour confirmer. Athena télécharge la nouvelle version, vérifie qu'elle est intacte, se ferme, s'installe et se rouvre toute seule (une minute environ).</li>
     <li>Installée avec le ZIP et <code>Installer.bat</code> : clique sur <b>« Télécharger l'installateur »</b>, lance-le et choisis <b>le même dossier</b> que ton Athena actuelle.</li>
+    <li>Sous Linux : la mise à jour ne s'installe pas toute seule, voir la <a href="#linux">partie 8</a>.</li>
   </ul>
   <p>Tes réglages, tes discussions, tes rappels, tes clés et tes modèles sont gardés : une mise à jour ne remplace que le programme.</p>
 </details>
@@ -232,10 +244,10 @@
   <p>C'est normal pour un programme qui n'a pas de signature payante. Clique sur <b>Informations complémentaires</b>, vérifie que le nom du fichier est bien <code>Athena-Setup-…exe</code>, puis <b>Exécuter quand même</b>. Télécharge l'installateur uniquement depuis la page des versions du dépôt GitHub d'Athena (ou par le bouton de mise à jour d'Athena).</p>
 </details>
 <details><summary>Comment désinstaller Athena ?</summary>
-  <p>Ferme Athena, puis <b>Paramètres de Windows &gt; Applications &gt; Applications installées &gt; Athena &gt; Désinstaller</b>. Une fenêtre te demande ce qu'il faut supprimer en plus (tes données, tes anciennes clés de Windows, les modèles, Ollama, Python) : rien n'est coché au départ. Si tu as installé Athena avec le ZIP, double-clique plutôt sur <code>Desinstaller.bat</code>.</p>
+  <p>Ferme Athena, puis <b>Paramètres de Windows &gt; Applications &gt; Applications installées &gt; Athena &gt; Désinstaller</b>. Une fenêtre te demande ce qu'il faut supprimer en plus (tes données, tes anciennes clés de Windows, les modèles, Ollama, Python) : rien n'est coché au départ. Si tu as installé Athena avec le ZIP, double-clique plutôt sur <code>Desinstaller.bat</code>. Sous Linux, voir la <a href="#linux">partie 8</a>.</p>
 </details>
 <details><summary>Je suis bloqué</summary>
-  <p>Lance <code>Diagnostic.bat</code>, puis ouvre un signalement sur GitHub en joignant le rapport : tout est expliqué dans la <a href="#issues">partie 7</a>. <b>Ne colle jamais de clé ni de mot de passe</b> dans le signalement.</p>
+  <p>Lance <code>Diagnostic.bat</code> (<code>bash Diagnostic.sh</code> sous Linux), puis ouvre un signalement sur GitHub en joignant le rapport : tout est expliqué dans la <a href="#issues">partie 7</a>. <b>Ne colle jamais de clé ni de mot de passe</b> dans le signalement.</p>
 </details>
 
 <h2 id="issues">7. Demander de l'aide ou donner ton avis</h2>
@@ -258,8 +270,8 @@
       <li><b>« J'ai testé Athena, voici mon avis »</b> : ce qui t'a plu, où tu as bloqué, ce qui manque.</li>
     </ul></li>
   <li><b>Remplis les cases</b> en français, avec des mots simples : à quel moment c'est arrivé, ce que tu as fait juste avant, ce que tu attendais et ce qui s'est passé. Plus c'est précis, plus l'aide est rapide.</li>
-  <li><b>Joins le rapport de diagnostic</b> : double-clique sur <code>Diagnostic.bat</code>, puis glisse le fichier <code>diagnostic.txt</code> (dans le dossier principal d'Athena) dans la case « Rapport de diagnostic ». Il ne contient ni clé, ni mot de passe, ni adresse : relis-le quand même.</li>
-  <li><b>Une capture d'écran</b> aide souvent : touche <kbd>Win</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd>, sélectionne la zone, puis <kbd>Ctrl</kbd>+<kbd>V</kbd> dans la case du formulaire. Vérifie qu'on n'y voit pas tes mails, ton agenda ou un nom.</li>
+  <li><b>Joins le rapport de diagnostic</b> : double-clique sur <code>Diagnostic.bat</code> (sous Linux : <code>bash ~/Athena/Diagnostic.sh</code> dans un terminal), puis glisse le fichier <code>diagnostic.txt</code> (dans le dossier principal d'Athena) dans la case « Rapport de diagnostic ». Il ne contient ni clé, ni mot de passe, ni adresse : relis-le quand même.</li>
+  <li><b>Une capture d'écran</b> aide souvent : touche <kbd>Win</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd>, sélectionne la zone, puis <kbd>Ctrl</kbd>+<kbd>V</kbd> dans la case du formulaire. Sous Linux : touche <kbd>Impr. écran</kbd>, puis glisse l'image enregistrée (dossier <b>Images</b>) dans la case. Vérifie qu'on n'y voit pas tes mails, ton agenda ou un nom.</li>
   <li>Coche la case « J'ai relu mon message… », puis clique sur <b>« Create »</b> (ou « Submit new issue »).</li>
   <li><b>Suis la réponse</b> : GitHub t'envoie un mail à chaque réponse. On peut te demander une précision : réponds directement sous ton signalement.</li>
 </ol>
@@ -284,6 +296,47 @@
   <li>Si le problème est compliqué ou qu'il revient, on te proposera peut-être d'ouvrir un signalement sur GitHub : il y restera pour les autres.</li>
 </ol>
 <div class="note warn">Les mêmes règles qu'au-dessus s'appliquent : <b>les messages d'un serveur Discord sont lus par tous ses membres</b>. N'y colle jamais de clé, de mot de passe ni <code>athena.log</code> en entier. Personne ne te demandera jamais une clé ou un mot de passe en message privé : si quelqu'un le fait, refuse.</div>
+
+<h2 id="linux">8. Athena sous Linux (version d'essai)</h2>
+<p>Athena marche aussi sous Linux. Elle a été essayée sous <b>Ubuntu 26.04</b> et <b>Debian 13</b> (bureau GNOME), et <b>Linux Mint</b> (bureau Cinnamon). C'est encore une version d'essai : si quelque chose coince, envoie le journal (<a href="#issues">partie 7</a>).</p>
+<h3>Installer</h3>
+<ol>
+  <li>Télécharge le code d'Athena (archive ZIP) et décompresse-le dans ton dossier personnel, puis renomme le dossier obtenu en <code>Athena</code>.</li>
+  <li>Ouvre un terminal et tape :
+<pre><code>cd ~/Athena
+bash install.sh</code></pre></li>
+  <li>Le mot de passe de ta session est demandé une fois (installation de composants du système). Compte 15 à 30 minutes : Whisper est construit sur ton PC et il y a 4 à 7 Go à télécharger. Le script peut être relancé sans risque : ce qui est déjà installé est sauté. Sous Debian, si <code>sudo</code> est refusé, ton compte n'a pas encore ce droit : tape <code>su -</code>, puis <code>apt install sudo</code> et <code>usermod -aG sudo ton_nom_de_session</code>, et redémarre.</li>
+</ol>
+<div class="note">Sans carte graphique (machine virtuelle par exemple), choisis le petit modèle <code>qwen3.5:4b</code>. Avec une carte AMD ou NVIDIA de 8 Go, le grand modèle tourne sur la carte (mesuré : 47 tokens par seconde avec une Radeon RX 6650 XT).</div>
+<h3>Lancer</h3>
+<ul>
+  <li>Touche <kbd>Super</kbd> (la touche Windows), tape « Athena », puis <kbd>Entrée</kbd>.</li>
+  <li>Ou dans un terminal : <code>bash ~/Athena/Athena.sh</code>. Pour voir les messages en direct : <code>bash ~/Athena/Athena.sh --console</code>.</li>
+</ul>
+<h3>Ce qui change par rapport à Windows</h3>
+<ul>
+  <li><b>Clés et mots de passe</b> : la méthode est la même (<a href="#simple">partie 2</a>). Ils sont chiffrés avec une clé rangée dans le <b>trousseau</b> de ton bureau (celui de GNOME, aussi présent sous Linux Mint).</li>
+  <li><b>Pas de <code>Configurer.bat</code> ni de <code>setx</code></b> : utilise l'onglet « Clés et services » (ou une variable d'environnement, <a href="#main">partie 3</a>).</li>
+  <li><b>Fichiers utiles</b>, tous dans le dossier <code>Athena</code> : <code>installation.log</code> (l'installation), <code>whisper-compilation.log</code> (la construction de Whisper), <code>athena.log</code> (le journal d'Athena), <code>diagnostic.txt</code> (après <code>bash Diagnostic.sh</code>).</li>
+  <li><b>Mises à jour</b> : Athena te prévient (pastille « Mise à jour »), mais ne s'installe pas toute seule. Télécharge le code de la nouvelle version (archive ZIP), décompresse-le <b>à la place</b> de l'ancien dans <code>~/Athena</code>, puis relance <code>bash install.sh</code>. Tes réglages, discussions, clés et modèles sont gardés.</li>
+  <li><b>Affichage Wayland</b> (celui d'Ubuntu) : Athena ne peut pas se centrer elle-même ni passer au premier plan toute seule quand un rappel sonne.</li>
+  <li><b>Micro</b> : dans ⚙ &gt; Audio, choisis plutôt <code>pipewire</code> ou <code>default</code>, puis règle le volume avec le bouton « Tester le micro ».</li>
+</ul>
+<h3>Retirer seulement un modèle de langage</h3>
+<p>Un modèle prend plusieurs Go sur le disque. Pour en retirer un sans toucher au reste, dans un terminal :</p>
+<pre><code>ollama list
+ollama rm qwen3.5:4b</code></pre>
+<p>La première ligne montre les modèles installés, la seconde retire celui que tu nommes. Ne retire pas celui qu'Athena utilise (indiqué dans ⚙ &gt; Modèle) : sinon choisis-en un autre avant.</p>
+<h3>Désinstaller</h3>
+<ol>
+  <li>Ferme Athena, puis ouvre un terminal et tape :
+<pre><code>cd ~/Athena
+bash desinstaller.sh</code></pre></li>
+  <li>Réponds aux questions (<kbd>Entrée</kbd> seule = non, on garde) : tes données (réglages, discussions, rappels, routines, clés enregistrées dans Athena), tes clés écrites dans <code>~/.profile</code>, les modèles d'Athena, et Ollama s'il a été installé par <code>install.sh</code>.</li>
+  <li>Le script affiche ce qui va être supprimé et ce qui est gardé. Rien n'est supprimé tant que tu n'as pas tapé <b>SUPPRIMER</b>. Pour retirer Ollama, le mot de passe de ta session est demandé.</li>
+</ol>
+<p>Toujours retirés : le code, le Python d'Athena, Whisper, Kokoro, Vosk, Silero, le raccourci et les journaux. Les composants du système ajoutés par <code>install.sh</code> sont <b>gardés</b>, car d'autres programmes peuvent s'en servir : le script en donne la liste et la commande pour les retirer si tu le veux. Un fichier à toi rangé dans le dossier <code>Athena</code> n'est jamais supprimé.</p>
+<div class="note ok">Pour voir ce qui serait supprimé sans rien toucher : <code>bash desinstaller.sh --simulation</code></div>
 
 <footer>Athena · assistant local, vocal et écrit · cette page s'ouvre depuis le bouton « Aides » de la fenêtre d'Athena et fonctionne sans Internet.</footer>
 </main>

@@ -4,11 +4,12 @@ capsules à l'écran, et bouton « Ouvrir ma messagerie » (Thunderbird, Outlook
 Le résumé par le modèle reste dans engine.py (AssistantEngine._mail_summary). Les réglages viennent de config.py
 (`config.MAIL_ACCOUNTS`, `config.MAIL_APP`...) et les mots de passe de `config.get_secret`, lus au moment de l'appel.
 """
-import datetime, email, imaplib, os, re, ssl, subprocess
+import datetime, email, imaplib, os, re, shutil, ssl, subprocess
 from email import policy
 from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 import config
+import plateforme
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)          # masque la console des sous-programmes sous Windows
 _LINK_RE = re.compile(r"https?://[^\s<>\"']+", re.I)             # liens retirés du texte des mails
@@ -36,6 +37,13 @@ MAIL_APPS = {
     "mailbird":    {"nom": "Mailbird", "exe": "Mailbird.exe", "args": [],
                     "dossiers": [("ProgramFiles(x86)", "Mailbird"), ("ProgramFiles", "Mailbird"), ("LOCALAPPDATA", r"Programs\Mailbird")]},
 }
+# Linux : programmes cherchés dans le PATH, puis aux emplacements habituels (paquet .deb ou snap d'Ubuntu).
+if plateforme.LINUX:
+    MAIL_APPS = {
+        "thunderbird": {"nom": "Thunderbird", "exe": "thunderbird", "args": ["-mail"], "chemins": ["/usr/bin/thunderbird", "/snap/bin/thunderbird"]},
+        "evolution":   {"nom": "Evolution", "exe": "evolution", "args": ["-c", "mail"], "chemins": ["/usr/bin/evolution"]},
+        "geary":       {"nom": "Geary", "exe": "geary", "args": [], "chemins": ["/usr/bin/geary"]},
+    }
 # Adresse web devinée d'après le serveur IMAP d'une boîte (sinon : réglage « webmail » de la boîte).
 WEBMAIL_GUESS = {"imap.gmail.com": "https://mail.google.com/", "imap.googlemail.com": "https://mail.google.com/",
                  "imap-mail.outlook.com": "https://outlook.live.com/mail/", "outlook.office365.com": "https://outlook.office.com/mail/",
@@ -63,6 +71,9 @@ def find_mail_app(key):
     app = MAIL_APPS.get(key)
     if not app: return None
     candidates = [config.THUNDERBIRD_EXE] if key == "thunderbird" and config.THUNDERBIRD_EXE else []
+    if not plateforme.WINDOWS:
+        candidates += [shutil.which(app["exe"]), *app.get("chemins", [])]
+        return next((c for c in candidates if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
     candidates.append(_app_path_from_registry(app["exe"]))
     candidates += [os.path.join(os.environ[v], sub, app["exe"]) for v, sub in app["dossiers"] if os.environ.get(v)]
     return next((c for c in candidates if c and os.path.isfile(c)), None)
@@ -111,7 +122,10 @@ def mail_targets():
     if key == "auto":
         found = installed_mail_apps()
         return [_app_target(found[0][2], found[0][1], MAIL_APPS[found[0][0]]["args"])] if found else webs
-    path = os.path.expandvars(choice)
+    path = os.path.expandvars(os.path.expanduser(choice))
+    if not plateforme.WINDOWS:                  # Linux : un programme exécutable, donné par son chemin ou son nom (« evolution »)
+        path = path if os.sep in path else (shutil.which(path) or "")
+        return [_app_target(path)] if path and os.path.isfile(path) and os.access(path, os.X_OK) else []
     return [_app_target(path)] if path.lower().endswith(".exe") and os.path.isfile(path) else []
 
 
@@ -120,13 +134,14 @@ def open_mail_target(target):
     if target.get("kind") == "web":
         url = target.get("url") or ""
         if not re.match(r"https?://", url, re.I): raise MailError("adresse web invalide")
-        try: os.startfile(url)
+        try: plateforme.open_target(url)
         except OSError as e: raise MailError(f"le navigateur n'a pas pu s'ouvrir ({e})")
         return url
     exe = target.get("exe") or ""
     if not os.path.isfile(exe): raise MailError(f"{target.get('name') or 'la messagerie'} est introuvable : vérifie « messagerie » dans config.toml")
     try:
-        subprocess.Popen([exe, *target.get("args", [])], close_fds=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        extra = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if plateforme.WINDOWS else {"start_new_session": True}
+        subprocess.Popen([exe, *target.get("args", [])], close_fds=True, **extra)
     except OSError as e:
         raise MailError(f"{target.get('name')} n'a pas pu s'ouvrir ({e})")
     return exe
@@ -142,6 +157,7 @@ def prepare_mail_icons():
     """Extrait l'icône du logiciel de messagerie choisi (celle de son .exe) en PNG, une fois, pour le bouton. Retourne les chemins créés.
     Sans effet sur ton système : l'icône reste dans le dossier d'Athena, utilisée seulement pour l'affichage."""
     done = []
+    if not plateforme.WINDOWS: return done          # Linux : le bouton garde son icône d'enveloppe (pas d'icône à extraire d'un .exe)
     for target in mail_targets():
         exe = target.get("exe")
         if target.get("kind") != "app" or not exe: continue

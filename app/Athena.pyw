@@ -14,11 +14,12 @@ os.chdir(HERE)
 sys.path.insert(0, HERE)
 
 # Un double-clic direct sur ce fichier utilise le Python « système » de Windows, qui n'a pas PySide6 : on se relance alors avec celui du venv.
-VENV_PYTHONW = os.path.join(os.path.dirname(HERE), "venv", "Scripts", "pythonw.exe")      # D:\Athena\venv (à côté du dossier « app »)
+import plateforme
+VENV_PYTHONW = plateforme.venv_python(os.path.dirname(HERE), gui=True)      # D:\Athena\venv (à côté du dossier « app ») ; Linux : venv/bin/python
 if (os.path.isfile(VENV_PYTHONW)
         and os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))) != os.path.normcase(os.path.dirname(VENV_PYTHONW))):
     subprocess.Popen([VENV_PYTHONW, os.path.abspath(__file__)] + sys.argv[1:], cwd=HERE,
-                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                     **({"creationflags": plateforme.NO_WINDOW} if plateforme.WINDOWS else {"start_new_session": True}))
     sys.exit(0)
 
 # Sans console, print() et les erreurs n'iraient nulle part : on les écrit dans athena.log (1 Mo max, puis un seul ancien fichier gardé)

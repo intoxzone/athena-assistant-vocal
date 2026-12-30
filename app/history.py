@@ -21,6 +21,7 @@ import uuid
 
 import coffre
 import db
+import plateforme
 
 HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json")
 RETENTION_DAYS = 3
@@ -29,7 +30,7 @@ MAX_CONVERSATIONS = 80       # discussions gardées au total (les plus anciennes
 MAX_TEXT = 20000             # caractères gardés par question ou réponse
 PRIVATE_NOTE = "(Le résumé des mails n'est pas conservé dans l'historique.)"
 LOCKED_QUESTION = "(échange privé)"
-LOCKED_NOTE = "(Échange privé non disponible : il a été chiffré par une autre session Windows ou sur un autre PC.)"
+LOCKED_NOTE = "(Échange privé non disponible : il a été chiffré par une autre session ou sur un autre PC.)"
 LOCKED_TITLE = "Discussion privée"
 _SOURCE_KEYS = ("title", "url", "kind", "subtitle", "snippet", "via")        # via : moteur(s) de recherche d'où vient la source
 MAX_EXTRA = 150000           # taille maximale (en caractères JSON) des données d'affichage gardées par échange
@@ -148,7 +149,7 @@ class HistoryStore:
             clean = _clean_conversation({"id": cid, "title": title, "created": created, "updated": updated,
                                          "pinned": bool(pinned), "tokens": tokens, "turns": by_conv.get(cid, [])})
             if clean: self.conversations.append(clean)
-        if locked: print(f"[Historique] {locked} échange(s) privé(s) illisible(s) sur ce PC (chiffrés par une autre session Windows).")
+        if locked: print(f"[Historique] {locked} échange(s) privé(s) illisible(s) sur ce PC (chiffrés par {plateforme.AUTRE_SESSION} ou sur un autre PC).")
         if self.purge(): self.save()
 
     @staticmethod
@@ -171,7 +172,7 @@ class HistoryStore:
         try: blob = coffre.protect(plain.encode("utf-8"))
         except coffre.CoffreError as e:
             if not self.__dict__.get("_seal_warned"):
-                print(f"[Historique] coffre de Windows indisponible ({e}) : les échanges privés sont gardés sous forme de note neutre.")
+                print(f"[Historique] {plateforme.COFFRE} indisponible ({e}) : les échanges privés sont gardés sous forme de note neutre.")
                 self._seal_warned = True
             return None
         if len(cache) > 2000: cache.clear()

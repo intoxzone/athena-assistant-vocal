@@ -1,0 +1,67 @@
+ATHENA POUR LINUX : VERSION D'ESSAI
+====================================
+
+Essayée sous Ubuntu 26.04 et Debian 13 (bureau GNOME), et Linux Mint (Cinnamon).
+C'est une VERSION D'ESSAI : attends-toi à quelques problèmes, et envoie le journal quand ça coince.
+
+
+1. INSTALLER
+------------
+Décompresse l'archive dans ton dossier personnel (clic droit > Extraire), renomme le dossier obtenu en « Athena », puis ouvre un terminal et tape :
+
+    cd ~/Athena
+    bash install.sh
+
+Ton mot de passe (celui de ta session) est demandé une fois (installation de composants du système).
+Compte environ 15 à 30 minutes : Whisper est compilé sur ton PC (quelques minutes) et il y a ~4 à 7 Go à télécharger.
+Le script peut être relancé sans risque : ce qui est déjà installé est sauté.
+
+Debian : si sudo est refusé, ton compte n'a pas encore ce droit. Tape « su - », puis « apt install sudo » et
+« usermod -aG sudo ton_nom_de_session », et redémarre.
+
+Sans carte graphique (machine virtuelle par exemple), choisis le modèle 1 (qwen3.5:4b) : le 9b serait trop lourd.
+
+
+2. LANCER
+---------
+- Touche Super (Windows), tape « Athena », Entrée.
+- Ou, dans un terminal :   bash ~/Athena/Athena.sh
+- Pour voir les messages en direct (si quelque chose ne marche pas) :   bash ~/Athena/Athena.sh --console
+
+
+3. SI ÇA NE MARCHE PAS
+----------------------
+Fichiers utiles, tous dans le dossier Athena :
+- installation.log          : tout ce qu'a affiché l'installation
+- whisper-compilation.log   : détails de la compilation de Whisper
+- athena.log                : messages d'Athena (lancement normal)
+- bash Diagnostic.sh        : vérifie l'installation sans rien changer et écrit diagnostic.txt
+
+Attention : athena.log contient tes questions et les réponses d'Athena. Relis-le avant de l'envoyer à quelqu'un.
+
+
+4. LIMITES CONNUES DE CET ESSAI
+-------------------------------
+- Mises à jour : pas d'installation automatique sous Linux (télécharger la nouvelle version et relancer install.sh).
+- Affichage Wayland (celui de GNOME) : Athena ne peut pas se centrer elle-même ni passer au premier plan toute seule.
+- Le choix du micro sous PipeWire est encore à affiner.
+- Les clés et mots de passe enregistrés dans Athena sont chiffrés avec une clé rangée dans le trousseau du système (gnome-keyring, aussi présent sous Linux Mint).
+
+5. RETIRER UN MODÈLE, DÉSINSTALLER
+----------------------------------
+Retirer seulement un modèle de langage (place libérée sur le disque) :
+
+    ollama list               (montre les modèles installés)
+    ollama rm qwen3.5:4b      (retire celui-là)
+
+Désinstaller Athena :
+
+    cd ~/Athena
+    bash desinstaller.sh --simulation     (montre ce qui serait supprimé, sans rien toucher)
+    bash desinstaller.sh
+
+Toujours retirés : le code, le Python d'Athena (venv), Whisper, Kokoro, Vosk, Silero, le raccourci et les journaux.
+Des questions (Entrée = non, on garde) pour : tes données (réglages, discussions, clés enregistrées dans Athena),
+tes clés écrites dans ~/.profile, les modèles d'Athena, et Ollama s'il a été installé par install.sh.
+Rien n'est supprimé avant le mot SUPPRIMER. Les composants du système (apt) sont gardés : la liste de ceux
+qu'install.sh a ajoutés est affichée, avec la commande pour les retirer si tu le veux.

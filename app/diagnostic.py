@@ -12,6 +12,7 @@ Il n'utilise que la bibliothèque standard de Python au démarrage : il marche m
 """
 import contextlib
 import datetime
+import glob
 import importlib
 import importlib.metadata
 import io
@@ -24,6 +25,8 @@ import subprocess
 import sys
 import urllib.request
 
+import plateforme                                          # bibliothèque standard seulement (Windows ou Linux)
+
 HERE = os.path.dirname(os.path.abspath(__file__))          # dossier « app »
 ROOT = os.path.dirname(HERE)                                # dossier principal (Installer.bat, venv, whisper…)
 REPORT = os.path.join(ROOT, "diagnostic.txt")
@@ -31,6 +34,7 @@ LOG = os.path.join(ROOT, "athena.log")
 sys.path.insert(0, HERE)
 
 OK, WARN, FAIL, INFO = "ok", "warn", "fail", "info"
+URL_EXEMPLE_SEARX = "ton-searxng.exemple.fr"   # adresse fictive de config.exemple.toml (comme configurer.URL_EXEMPLE) : pas un vrai serveur
 TAGS = {OK: "[OK]", WARN: "[!] ", FAIL: "[X] ", INFO: "    "}
 # Mémoire graphique demandée par les modèles proposés à l'installation (mesurée, contexte 4096 compris).
 MODEL_VRAM = {"9b": 6.4, "4b": 3.6}
@@ -43,6 +47,9 @@ def activer_couleurs():
     """Couleurs seulement dans une vraie console qui les accepte (et pas si la variable NO_COLOR existe)."""
     global _couleurs
     if not sys.stdout.isatty() or os.environ.get("NO_COLOR"): return
+    if not plateforme.WINDOWS:                       # les terminaux Linux comprennent les couleurs
+        _couleurs = True
+        return
     try:
         import ctypes
         from ctypes import wintypes
@@ -110,6 +117,34 @@ def secrets_de_la_config():
 
 # --- Collecte des résultats ---------------------------------------------------------------------------------------
 
+def sous_linux(texte):
+    """Sous Linux, les conseils écrits pour Windows citent les bons outils (install.sh, chemins avec « / »)."""
+    if plateforme.WINDOWS or not texte: return texte
+    for avant, apres in (("relance Installer.bat ou Configurer.bat", "relance install.sh"), ("Installer.bat", "install.sh"),
+                         ("lance Configurer.bat", "ouvre les réglages d'Athena (⚙ > Clés et services)"),
+                         ("avec Configurer.bat", "dans les réglages d'Athena"), ("Configurer.bat", "les réglages d'Athena (⚙)"),
+                         ("app\\config.toml", "app/config.toml"), ("Paramètres Windows > Confidentialité > Microphone", "Paramètres > Son du bureau"),
+                         ("défaut de Windows", "défaut du système"), ("celui de Windows", "celui du système"),
+                         ("Coffre de Windows", "Coffre du système (trousseau)")):
+        texte = texte.replace(avant, apres)
+    return texte
+
+
+def pour_ce_systeme(ligne):
+    """Une ligne de requirements.txt vaut-elle sur ce système ? (marqueur « ; sys_platform == "linux" » ou « != "win32" »)."""
+    m = re.search(r';\s*sys_platform\s*(==|!=)\s*["\']([\w]+)["\']', ligne)
+    if not m: return True
+    egal = sys.platform == m.group(2)
+    return egal if m.group(1) == "==" else not egal
+
+
+def lire_fichier(chemin):
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as f: return f.read()
+    except OSError:
+        return ""
+
+
 class Rapport:
     def __init__(self):
         self.sections = []           # [(titre, [(état, texte, conseil)])]
@@ -119,7 +154,7 @@ class Rapport:
         print("\n  " + teinte(titre, ORANGE, GRAS))
 
     def ligne(self, etat, texte, conseil=""):
-        texte, conseil = masquer(texte), masquer(conseil)
+        texte, conseil = masquer(sous_linux(texte)), masquer(sous_linux(conseil))
         self.sections[-1][1].append((etat, texte, conseil))
         couleur = {OK: VERT, WARN: JAUNE, FAIL: ROUGE, INFO: GRIS}[etat]
         print(f"  {teinte(TAGS[etat], couleur, GRAS)} {texte if etat != INFO else teinte(texte, GRIS)}")
@@ -177,6 +212,9 @@ def powershell(commande, timeout=20):
 # --- Les vérifications --------------------------------------------------------------------------------------------
 
 def nom_processeur():
+    if not plateforme.WINDOWS:
+        m = re.search(r"^model name\s*:\s*(.+)$", lire_fichier("/proc/cpuinfo"), re.M)
+        return " ".join(m.group(1).split()) if m else (platform.processor() or "inconnu")
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as cle:
@@ -186,6 +224,9 @@ def nom_processeur():
 
 
 def memoire_vive():
+    if not plateforme.WINDOWS:
+        m = re.search(r"^MemTotal:\s*(\d+)\s*kB", lire_fichier("/proc/meminfo"), re.M)
+        return f"{round(int(m.group(1)) / 1024 ** 2)} Go" if m else "inconnue"
     try:
         import ctypes
 
@@ -201,21 +242,41 @@ def memoire_vive():
     return "inconnue"
 
 
+def python_accepte(version):
+    """Windows : Python 3.12 (celui que l'installateur pose). Linux : le Python du système, 3.11 ou plus (tomllib)."""
+    v = tuple(version[:2])
+    return v == (3, 12) if plateforme.WINDOWS else v >= (3, 11)
+
+
+def verdict_python(version, venv_ok):
+    """(niveau, texte, conseil) de la ligne « Python » du rapport."""
+    texte = f"Python {version[0]}.{version[1]}.{version[2]}"
+    if not python_accepte(version):
+        if plateforme.WINDOWS:
+            return FAIL, texte + " : Athena a besoin de Python 3.12", "Relance Installer.bat, il installe Python 3.12."
+        return FAIL, texte + " : Athena a besoin de Python 3.11 ou plus récent", "Mets à jour ton système, puis relance install.sh."
+    if venv_ok:
+        return OK, texte + " (environnement d'Athena)", ""
+    return WARN, texte + " (hors de l'environnement d'Athena)", "L'environnement Python d'Athena (dossier venv) est absent : relance Installer.bat."
+
+
 def verifier_systeme(r):
     r.section("Système")
     r.ligne(INFO, f"Athena {version_athena()} · rapport du {datetime.datetime.now():%d/%m/%Y %H:%M}")
-    win = platform.win32_ver()
-    build = win[1] if len(win) > 1 else ""
-    nom = "Windows 11" if build and build.split(".")[-1].isdigit() and int(build.split(".")[-1]) >= 22000 else f"Windows {platform.release()}"
-    r.ligne(OK if sys.platform == "win32" else FAIL, f"{nom} (version {build or 'inconnue'})",
-            "" if sys.platform == "win32" else "Athena ne fonctionne que sous Windows 10 ou 11.")
-    v = sys.version_info
-    venv_ok = os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))) == os.path.normcase(os.path.join(ROOT, "venv", "Scripts"))
-    if (v.major, v.minor) == (3, 12):
-        r.ligne(OK if venv_ok else WARN, f"Python {v.major}.{v.minor}.{v.micro}" + (" (environnement d'Athena)" if venv_ok else " (hors de l'environnement d'Athena)"),
-                "" if venv_ok else "L'environnement Python d'Athena (dossier venv) est absent : relance Installer.bat.")
+    if plateforme.WINDOWS:
+        win = platform.win32_ver()
+        build = win[1] if len(win) > 1 else ""
+        nom = "Windows 11" if build and build.split(".")[-1].isdigit() and int(build.split(".")[-1]) >= 22000 else f"Windows {platform.release()}"
+        r.ligne(OK, f"{nom} (version {build or 'inconnue'})")
+    elif plateforme.LINUX:
+        m = re.search(r'^PRETTY_NAME="?([^"\n]+)"?', lire_fichier("/etc/os-release"), re.M)
+        r.ligne(OK, f"{m.group(1) if m else 'Linux'} (noyau {platform.release()})")
+        bureau, session = os.environ.get("XDG_CURRENT_DESKTOP", ""), os.environ.get("XDG_SESSION_TYPE", "")
+        r.ligne(INFO, f"Bureau : {bureau or 'inconnu'} · affichage : {session or 'inconnu'}")
     else:
-        r.ligne(FAIL, f"Python {v.major}.{v.minor}.{v.micro} : Athena a besoin de Python 3.12", "Relance Installer.bat, il installe Python 3.12.")
+        r.ligne(FAIL, f"Système {platform.system()} {platform.release()}", "Athena fonctionne sous Windows 10 ou 11, et sous Linux (Ubuntu).")
+    venv_ok = os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))) == os.path.normcase(os.path.dirname(plateforme.venv_python(ROOT)))
+    r.ligne(*verdict_python(sys.version_info, venv_ok))
     r.ligne(INFO, f"Processeur : {nom_processeur()} · {os.cpu_count() or '?'} fils d'exécution · mémoire vive {memoire_vive()}")
     try:
         libre = shutil.disk_usage(ROOT).free
@@ -231,9 +292,45 @@ def verifier_systeme(r):
                 "La synchronisation peut bloquer ou abîmer les gros modèles : déplace Athena hors de OneDrive (par exemple C:\\Athena).")
 
 
+def memoire_graphique_linux():
+    """Linux : noms par lspci ; mémoire des cartes AMD par /sys (mem_info_vram_total), des cartes NVIDIA par nvidia-smi."""
+    cartes = []
+    try:
+        sortie = subprocess.run(["lspci", "-mm"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        sortie = ""
+    for ligne in sortie.splitlines():
+        champs = re.findall(r'"([^"]*)"', ligne)
+        if len(champs) >= 3 and re.search(r"VGA|3D|Display", champs[0]):
+            cartes.append([f"{champs[1]} {champs[2]}".strip(), None, ""])
+    vram = []
+    for dossier in sorted(glob.glob("/sys/class/drm/card[0-9]*/device")):
+        brut = lire_fichier(os.path.join(dossier, "mem_info_vram_total")).strip()
+        if brut.isdigit() and int(brut) > 0:
+            try:
+                pilote = os.path.basename(os.readlink(os.path.join(dossier, "driver")))
+            except OSError:
+                pilote = ""
+            vram.append((round(int(brut) / 1024 ** 3, 1), pilote))
+    try:
+        nv = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+                            capture_output=True, text=True, timeout=10).stdout
+        for ligne in nv.splitlines():
+            p = [x.strip() for x in ligne.split(",")]
+            if len(p) == 3 and p[1].isdigit(): cartes.append([p[0], round(int(p[1]) / 1024, 1), p[2]])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    sans = [c for c in cartes if c[1] is None and re.search(r"AMD|ATI|Radeon", c[0], re.I)]
+    for carte, (mem, pilote) in zip(sans, vram):
+        carte[1] = mem
+        if pilote and not carte[2]: carte[2] = pilote
+    return [tuple(c) for c in cartes]
+
+
 def memoire_graphique():
     """[(nom, mémoire en Go ou None, version du pilote)] des cartes graphiques présentes.
     La mémoire vient du registre (HardwareInformation.qwMemorySize) : Win32_VideoController plafonne à 4 Go."""
+    if not plateforme.WINDOWS: return memoire_graphique_linux()
     cartes = []
     sortie = powershell("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + '|' + $_.DriverVersion }")
     for ligne in sortie.splitlines():
@@ -290,7 +387,7 @@ def verifier_bibliotheques(r):
     manquants = []
     try:
         with open(os.path.join(HERE, "requirements.txt"), encoding="utf-8") as f:
-            paquets = [re.split(r"[<>=!~ ;\[]", l.strip(), 1)[0] for l in f if l.strip() and not l.startswith("#")]
+            paquets = [re.split(r"[<>=!~ ;\[]", l.strip(), 1)[0] for l in f if l.strip() and not l.startswith("#") and pour_ce_systeme(l)]
     except OSError:
         paquets = []
     for nom in paquets:
@@ -312,6 +409,7 @@ def verifier_bibliotheques(r):
         except Exception as e:
             r.ligne(FAIL, f"{nom} ne se charge pas : {type(e).__name__}: {str(e)[:160]}",
                     "Souvent un composant Visual C++ manquant : relance Installer.bat.")
+    if not plateforme.WINDOWS: return                        # composants Visual C++ : Windows seulement
     dll = [d for d in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll")
            if not os.path.isfile(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", d))]
     r.ligne(FAIL if dll else OK, "Composants Visual C++ " + (f"manquants : {', '.join(dll)}" if dll else "présents"),
@@ -530,6 +628,17 @@ def verifier_base(r):
     migres = sorted(n for n in os.listdir(HERE) if n.endswith(".json.migre"))
     if migres: r.ligne(INFO, f"Anciens fichiers importés, gardés en sauvegarde : {len(migres)} (.json.migre)")
     if abimes: r.ligne(WARN, f"Fichiers abîmés mis de côté : {', '.join(abimes[:6])}", "Ils ne servent plus : tu peux les garder ou les supprimer.")
+    if not plateforme.WINDOWS:                       # Linux : on regarde seulement où est la clé (rien n'est créé ni déchiffré)
+        try:
+            import coffre
+            ou = coffre.etat()
+        except Exception:
+            ou = "aucune"
+        r.ligne({"trousseau": OK, "fichier": WARN}.get(ou, INFO), "Coffre (chiffrement des échanges privés et des clés) : " + {
+            "trousseau": "clé dans le trousseau du bureau", "fichier": "clé dans un fichier lisible par ton seul compte",
+            "aucune": "pas encore créé (il le sera au premier enregistrement d'une clé)"}.get(ou, ou),
+            "Aucun trousseau ne répondait : installe gnome-keyring, ou garde ce mode (moins protégé)." if ou == "fichier" else "")
+        return
     try:
         import coffre
         ok = coffre.available() and coffre.unprotect(coffre.protect(b"essai")) == b"essai"
@@ -578,7 +687,7 @@ def verifier_services(r, eng):
     oui = lambda b, f=True: ("définie" if f else "défini") if b else ("absente" if f else "absent")
     r.ligne(INFO, f"Clé Brave : {oui(defini(eng.BRAVE_KEY_ENV))} · clé Tavily : {oui(defini(eng.TAVILY_KEY_ENV))} · "
                   f"clé d'administration Brave : {oui(defini(getattr(eng, 'BRAVE_ADMIN_KEY_ENV', 'ATHENA_BRAVE_ADMIN_KEY')))}")
-    if getattr(eng, "SEARX_URL", ""):
+    if getattr(eng, "SEARX_URL", "") and URL_EXEMPLE_SEARX not in str(eng.SEARX_URL):
         r.ligne(OK if eng.searx_configured() else WARN, "SearXNG : adresse réglée, mot de passe " + oui(defini("ATHENA_SEARX_PASSWORD"), False),
                 "" if eng.searx_configured() else "Le mot de passe (ATHENA_SEARX_PASSWORD) manque : lance Configurer.bat.")
     jooble_ok = defini(getattr(eng, "JOOBLE_KEY_ENV", "ATHENA_JOOBLE_KEY"))
@@ -683,7 +792,7 @@ def main():
     print(f"  Rapport enregistré dans : {REPORT}")
     print(teinte("  Pour signaler un problème : copie ce rapport dans une issue GitHub (relis-le avant).", GRIS))
     if "--sans-ouvrir" not in sys.argv:
-        try: os.startfile(REPORT)
+        try: plateforme.open_target(REPORT)
         except OSError: pass
 
 

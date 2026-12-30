@@ -11,11 +11,23 @@ import soundfile as sf
 from kokoro_onnx import Kokoro, EspeakConfig
 from vosk import Model as VoskModel
 import config
+import plateforme
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)          # masque la console des sous-programmes sous Windows
 
 _DEFAULT_DEVICE_NAMES = ("sound mapper", "mappeur de sons", "pilote de capture audio principal", "pilote audio principal",
                          "primary sound")   # entrées « virtuelles » de Windows : on propose à la place « Par défaut de Windows »
+# Linux (ALSA, derrière PipeWire ou PulseAudio) : les entrées « hw: » ouvrent la carte son en direct, en concurrence avec PipeWire
+# (souvent « occupée ») ; « default », « pipewire », « pulse » passent par le serveur de son : on garde seulement celles-là et
+# les appareils nommés par le serveur de son. Le choix fin du micro se fait alors dans les Paramètres du bureau (à affiner en essai réel).
+_LINUX_HIDDEN = ("(hw:", "(plughw:", "sysdefault", "dmix", "dsnoop", "front:", "surround", "iec958", "spdif", "hdmi:", "lavrate",
+                 "samplerate", "speexrate", "upmix", "vdownmix", "jack", "oss", "null")
+
+
+def _hidden(name):
+    low = name.lower()
+    if any(k in low for k in _DEFAULT_DEVICE_NAMES): return True
+    return plateforme.LINUX and any(k in low for k in _LINUX_HIDDEN)
 
 
 def list_audio_devices():
@@ -25,7 +37,7 @@ def list_audio_devices():
     try:
         api = sd.default.hostapi
         for d in sd.query_devices():
-            if d["hostapi"] != api or any(k in d["name"].lower() for k in _DEFAULT_DEVICE_NAMES): continue
+            if d["hostapi"] != api or _hidden(d["name"]): continue
             if d["max_input_channels"] > 0 and d["name"] not in out["input"]: out["input"].append(d["name"])
             if d["max_output_channels"] > 0 and d["name"] not in out["output"]: out["output"].append(d["name"])
         for kind, key in (("input", "default_input"), ("output", "default_output")):
@@ -59,7 +71,7 @@ def load_vosk(path):
     « Failed to create a model ». Dans ce cas on se place un instant dans le dossier du modèle et on lui donne un chemin sans accent (« . »)."""
     missing = [f for f in ("am/final.mdl", "conf/model.conf", "graph/Gr.fst", "ivector/final.ie") if not os.path.isfile(os.path.join(path, f))]
     if missing:
-        raise RuntimeError(f"le modèle Vosk est absent ou incomplet dans {path} : relance Installer.bat")
+        raise RuntimeError(f"le modèle Vosk est absent ou incomplet dans {path} : relance {plateforme.INSTALLATEUR}")
     if path.isascii(): return VoskModel(path)
     before = os.getcwd()
     os.chdir(path)
@@ -75,7 +87,7 @@ def load_kokoro():
     import espeakng_loader
     from importlib.metadata import version
     data = str(espeakng_loader.get_data_path())
-    if not (data.isascii() and len(data) < 200):
+    if plateforme.WINDOWS and not (data.isascii() and len(data) < 200):          # problème propre à Windows (chemins non UTF-8)
         copy = os.path.join(ESPEAK_COPY_DIR, "espeak-" + version("espeakng-loader"))
         if not os.path.isfile(os.path.join(copy, "phontab")):
             try:
@@ -216,7 +228,7 @@ class WhisperService:
         # Fichier temporaire à côté du modèle et noms courts : comme le serveur, whisper-cli ne lit pas un chemin avec un accent.
         folder = os.path.dirname(os.path.abspath(config.WHISPER_MODEL))
         # L'installateur ne met whisper-cli que dans whisper-cpu, à côté du serveur.
-        exe = config.WHISPER_BIN if os.path.isfile(config.WHISPER_BIN) else os.path.join(os.path.dirname(config.WHISPER_SERVER_BIN), "whisper-cli.exe")
+        exe = config.WHISPER_BIN if os.path.isfile(config.WHISPER_BIN) else os.path.join(os.path.dirname(config.WHISPER_SERVER_BIN), plateforme.exe("whisper-cli"))
         env = os.environ.copy()
         env.setdefault("VK_LOADER_LAYERS_DISABLE", "~implicit~")        # comme pour Ollama : un module de capture vidéo le ferait planter
         tmp = None

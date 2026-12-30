@@ -182,9 +182,10 @@ if ($PourExe) {
     $Code += Get-Existants $App @('*.py', '*.pyw', '*.ps1', '*.bat', 'requirements.txt', 'requirements-dev.txt', 'pytest.ini', 'tests', '.pytest_cache', 'config.exemple.toml', '.gitignore', 'assets', '__pycache__', 'athena.log*', 'thunderbird_icon.png', 'mail_icon_*.png', 'Athena.lnk')
     $Code += Get-Existants (Join-Path $Racine 'docs\captures') @('Athena*.png')
     $Code += Get-Existants (Join-Path $Racine 'docs') @('logo.png')
-    $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat', 'Diagnostic.bat', 'diagnostic.txt', 'athena.log*')
+    $Code += Get-Existants $Racine @('Installer.bat', 'Configurer.bat', 'Athena.bat', 'Desinstaller.bat', 'Diagnostic.bat', 'diagnostic.txt', 'athena.log*',
+                                     'install.sh', 'Athena.sh', 'Diagnostic.sh', 'desinstaller.sh', 'LISEZMOI-LINUX.txt')      # le ZIP contient aussi la version Linux
     $Lisez = Join-Path $Racine 'README.md'
-    if ((Test-Path -LiteralPath $Lisez) -and "$(Get-Content -LiteralPath $Lisez -TotalCount 1)" -match '^\W*Athena\s*$') {      # sinon, ce README n'est pas le nôtre
+    if ((Test-Path -LiteralPath $Lisez) -and @(Get-Content -LiteralPath $Lisez -TotalCount 20 -Encoding UTF8 | Where-Object { $_ -match '^#\s*Athena(\s|$)' }).Count -gt 0) {      # sinon, ce README n'est pas le nôtre
         $Code += Get-Existants $Racine @('README.md', 'LICENSE', 'NOTICE', '.gitignore', '.gitattributes', '.github')
     }
 }

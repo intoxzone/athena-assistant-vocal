@@ -1,4 +1,4 @@
-# Dépendances d'Athena (versions avec lesquelles elle est testée, Python 3.12, Windows).
+# Dépendances d'Athena (versions avec lesquelles elle est testée, Python 3.12, Windows ; Linux en cours d'essai).
 # Installation : .\venv\Scripts\python.exe -m pip install -r app\requirements.txt
 PySide6-Essentials>=6.8
 requests>=2.32
@@ -13,3 +13,6 @@ pypdf>=5.0
 python-docx>=1.1
 openpyxl>=3.1
 python-pptx>=1.0
+# Linux seulement : coffre des clés (trousseau du bureau + chiffrement AES-GCM). Sous Windows, le coffre de Windows suffit.
+keyring>=25 ; sys_platform == "linux"
+cryptography>=43 ; sys_platform == "linux"

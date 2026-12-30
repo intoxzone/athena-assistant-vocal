@@ -5,6 +5,7 @@ Ce fichier est lu UNE fois, au démarrage (par engine.py). Les autres fichiers l
 Pour changer un réglage, modifie config.toml (à côté de ce fichier), pas ce code.
 """
 import os, re, tempfile, tomllib, unicodedata
+import plateforme
 import agenda                                   # ses délais viennent de [agenda] (appliqués après la lecture)
 import veille                                   # ses réglages viennent de [veille] (appliqués après la lecture)
 
@@ -14,8 +15,8 @@ import veille                                   # ses réglages viennent de [vei
 # --- CHEMINS ---
 # Tout Athena vit dans un seul dossier (ex. D:\Athena) : le code est dans « app » et les composants sont à côté (whisper, kokoro, vosk, silero, venv, ollama).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WHISPER_BIN       = os.path.join(ROOT, "whisper", "whisper-cli.exe")     # repli si le serveur ne démarre pas
-WHISPER_SERVER_BIN = os.path.join(ROOT, "whisper-cpu", "whisper-server.exe")  # ÉTAPE 2 : livré avec whisper.cpp
+WHISPER_BIN       = os.path.join(ROOT, "whisper", plateforme.exe("whisper-cli"))     # repli si le serveur ne démarre pas
+WHISPER_SERVER_BIN = os.path.join(ROOT, "whisper-cpu", plateforme.exe("whisper-server"))  # ÉTAPE 2 : livré avec whisper.cpp (compilé par install.sh sous Linux)
 WHISPER_MODEL = os.path.join(ROOT, "whisper", "ggml-small-q5_1.bin")   # compromis : base = 0,5 s mais approximatif ; large-v3-turbo-q5_0 = ~8 s sur CPU
 KOKORO_MODEL  = os.path.join(ROOT, "kokoro", "kokoro-v1.0.onnx")
 KOKORO_VOICES = os.path.join(ROOT, "kokoro", "voices-v1.0.bin")
@@ -65,7 +66,8 @@ WHISPER_LOG = os.path.join(tempfile.gettempdir(), "athena_whisper_server.log")
 WHISPER_PROMPT = "Athena, assistante vocale. Questions du quotidien : la météo à Paris, l'actualité, le football, les sciences, l'espace, Mars, le nombre Pi. Emploi : cherche un job, du travail, des offres d'emploi. Minuteurs : mets un minuteur de dix minutes, rappelle-moi dans une heure."
 
 # --- ÉTAPE 2 : divers réglages de latence ---
-OLLAMA_EXE = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")   # lancé en `serve` si Ollama ne répond pas ("" = jamais)
+OLLAMA_EXE = (os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe") if plateforme.WINDOWS
+              else "/usr/local/bin/ollama")   # lancé en `serve` si Ollama ne répond pas ("" = jamais)
 OLLAMA_KEEP_ALIVE = "30m"        # le modèle reste en mémoire 30 min (Ollama le décharge après 5 min par défaut)
 SOFT_SPLIT_CHARS  = 140           # phrase très longue sans point : on coupe à la dernière virgule
 SEARCH_SNIPPET_CHARS = 300

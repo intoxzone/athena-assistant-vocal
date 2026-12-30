@@ -14,6 +14,7 @@ import routines as routines_mod                 # routines personnalisables (voi
 import jooble                                   # offres d'emploi par l'API Jooble (voir jooble.py)
 import documents                                # lecture de PDF, Word, Excel, PowerPoint, OpenDocument et fichiers texte (voir documents.py)
 import config                                   # réglages : valeurs par défaut + lecture de config.toml (voir config.py)
+import plateforme                               # ce qui change entre Windows et Linux (voir plateforme.py)
 from config import *                            # les réglages restent accessibles sous leur nom habituel (MODEL_NAME, ROOT...)
 from audio import (                             # micros, Vosk, Kokoro, Whisper, Silero, carillons (voir audio.py)
     list_audio_devices, load_vosk, ESPEAK_COPY_DIR, load_kokoro, WhisperService, SpeechPipeline, SileroVAD, UtteranceDetector, make_chime, chime_wav_bytes, WAKE_CHIME_NOTES, REMINDER_CHIME_NOTES, play_sound, stop_sound)
@@ -366,6 +367,9 @@ def find_ollama():
     avant l'installation d'Ollama ne le voit pas) et la liste des programmes installés. "" si introuvable, ou si le réglage est vide (= jamais)."""
     exe = (OLLAMA_EXE or "").strip()
     if not exe or os.path.isfile(exe): return exe
+    if not plateforme.WINDOWS:                    # Linux : installé par le script officiel d'Ollama (/usr/local/bin) ou par la distribution
+        pistes = [shutil.which("ollama"), "/usr/local/bin/ollama", "/usr/bin/ollama"]
+        return next((p for p in pistes if p and os.path.isfile(p)), "")
     pistes = [shutil.which("ollama.exe")]
     if os.environ.get("ProgramFiles"): pistes.append(os.path.join(os.environ["ProgramFiles"], "Ollama", "ollama.exe"))
     try:
@@ -401,6 +405,19 @@ def ensure_ollama(log=print, status=None, wait=30.0):
     if (urlparse(OLLAMA_URL).hostname or "") not in ("localhost", "127.0.0.1", "::1"):
         log("[Ollama] Serveur distant injoignable : pas de lancement automatique.")
         return False
+    # Linux : le script officiel d'Ollama installe un service du système, qui démarre seul (au démarrage du PC) mais peut mettre
+    # quelques secondes. On l'attend plutôt que de lancer un 2e serveur : celui-ci rangerait ses modèles ailleurs (~/.ollama au lieu
+    # du dossier du service) et le modèle paraîtrait absent.
+    if plateforme.system_service("ollama"):
+        if status: status("Attente d'Ollama...")
+        log("[Ollama] Service du système présent : j'attends qu'il réponde...")
+        deadline = time.time() + min(wait, 20.0)
+        while time.time() < deadline:
+            if ollama_reachable(1):
+                log("[Ollama] Serveur prêt (service du système).")
+                return True
+            time.sleep(0.5)
+        log("[Ollama] Le service du système ne répond pas : je lance mon propre serveur.")
     if not exe or not os.path.isfile(exe):
         log(f"[Ollama] Non lancé et exécutable introuvable ({OLLAMA_EXE or 'llm.ollama_exe vide'}) : lance Ollama toi-même.")
         return False
@@ -422,8 +439,9 @@ def ensure_ollama(log=print, status=None, wait=30.0):
     # faisait planter le pilote AMD au chargement du modèle (erreur 0xc0000005). Ollama n'en a pas besoin : on les écarte pour ce serveur seulement.
     env.setdefault("VK_LOADER_LAYERS_DISABLE", "~implicit~")
     try:
+        extra = {"creationflags": flags, "startupinfo": startup} if plateforme.WINDOWS else {"start_new_session": True}
         subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags, startupinfo=startup, close_fds=True, env=env)
+                         close_fds=True, env=env, **extra)
     except OSError as e:
         log(f"[Ollama] Lancement impossible ({e}).")
         return False
@@ -804,6 +822,8 @@ AGENDA_RENEW_SPOKEN = "Ton accès à l'agenda est à renouveler. Le bouton est �
 
 def launch_agenda_connect():
     """Lance Connecter-agenda.bat (à côté d'engine.py) dans sa propre fenêtre. Lève agenda.AgendaError s'il est introuvable."""
+    if not plateforme.WINDOWS:
+        raise agenda.AgendaError("connecte ton agenda dans les réglages : ⚙ > Clés et services > Agenda Google")
     bat = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Connecter-agenda.bat")
     if not os.path.isfile(bat):
         raise agenda.AgendaError("Connecter-agenda.bat est introuvable dans le dossier d'Athena")
@@ -1164,7 +1184,7 @@ class AssistantEngine:
             if d["name"] == name: return i
         for i, d in candidates:
             if name.lower() in d["name"].lower(): return i
-        self._log(f"[Audio] appareil « {name} » introuvable : défaut de Windows utilisé.")
+        self._log(f"[Audio] appareil « {name} » introuvable : défaut {plateforme.DEFAUT} utilisé.")
         return None
 
     def set_audio_devices(self, input_name=None, output_name=None):
@@ -1183,7 +1203,7 @@ class AssistantEngine:
         self.mic_gain, self.vosk_gain, origin = mic_gains(input_name, shown_in)
         self.vad_threshold = profil["vad_threshold"] if profil else 1000       # ces deux-là ne servent qu'au détecteur de secours
         self.vad_speech_chunks = profil["speech_chunks"] if profil else 3
-        self._log(f"[Audio] entrée : {input_name or 'défaut Windows'} | sortie : {output_name or 'défaut Windows'}"
+        self._log(f"[Audio] entrée : {input_name or 'défaut ' + plateforme.DEFAUT} | sortie : {output_name or 'défaut ' + plateforme.DEFAUT}"
                   f" | volumes {'réglés dans Athena' if origin == 'athena' else 'du profil ' + profil['nom'] if profil else 'par défaut'}"
                   f" (micro x{self.mic_gain:g}, réveil x{self.vosk_gain:g})")
 
@@ -2839,11 +2859,11 @@ class AssistantEngine:
             try:
                 play_sound(samples, sr, device)               # la sortie choisie dans Athena (sinon défaut de Windows)
             except sd.PortAudioError as e:
-                self._log(f"[Audio] sortie {device} indisponible pour le carillon ({e}), défaut de Windows utilisé.")
+                self._log(f"[Audio] sortie {device} indisponible pour le carillon ({e}), défaut {plateforme.DEFAUT} utilisé.")
                 play_sound(samples, sr)
         except Exception as e:
-            self._log(f"[Rappels] carillon via la sortie d'Athena impossible ({e}), secours Windows.")
-            try:
+            self._log(f"[Rappels] carillon via la sortie d'Athena impossible ({e}), secours du système.")
+            try:                                              # winsound n'existe que sous Windows : ailleurs, rien (erreur ignorée)
                 import winsound
                 winsound.PlaySound(chime_wav_bytes(samples, sr), winsound.SND_MEMORY)
             except Exception:

@@ -12,7 +12,7 @@ def test_premiere_ouverture_cree_l_exemple(engine):
     assert [r["nom"] for r in items] == ["Routine du matin"]
     data = db.get(routines.NS, routines.KEY)                               # écrite dans la base : une routine comme les autres
     assert not os.path.exists(routines.PATH)                               # plus de routines.json
-    assert [p["type"] for p in data[0]["parties"]] == ["meteo", "agenda", "mails", "emploi", "actu", "actu"]
+    assert [p["type"] for p in data[0]["parties"]] == ["meteo", "actu", "actu"]
     assert [p["titre"] for p in data[0]["parties"] if p["type"] == "actu"] == ["Actualité politique en France", "Actualité dans le monde"]
     assert routines.check(routines.example_routines())[1] == []           # l'exemple respecte les règles de l'éditeur
     assert engine.is_routine_request("Athena, lance ma routine du matin")["nom"] == "Routine du matin"

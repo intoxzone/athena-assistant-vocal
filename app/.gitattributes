@@ -1,0 +1,2 @@
+# Les scripts Linux gardent leurs fins de ligne Linux (bash refuse les fins de ligne Windows)
+*.sh text eol=lf
