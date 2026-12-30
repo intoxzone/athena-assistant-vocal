@@ -2,7 +2,8 @@
 ; Fabriqué par GitHub à chaque version (.github/workflows/installateur.yml), ou à la main avec installateur\construire.ps1.
 ; Les chemins supposent la forme du DÉPÔT PUBLIC : <racine>\Athena.bat, <racine>\README.md, <racine>\app\engine.py…
 ; Le travail (Python, Ollama, Whisper, Kokoro, Vosk, Silero, venv, modèle) est fait par app\installer.ps1, déjà utilisé par Installer.bat :
-; ici il est lancé sans fenêtre (-PourExe) et ses lignes « @@ETAPE|… », « @@PCT|n|nom », « @@ERREUR|… » sont affichées dans l'installateur.
+; ici il est lancé sans fenêtre (-PourExe) et ses lignes « @@ETAPE|… », « @@LIGNE|… », « @@ITEM|… », « @@PCT|… », « @@ERREUR|… »
+; sont affichées dans l'installateur : une ligne par élément avec sa barre, et le détail de tous les messages (bouton « Afficher les détails »).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -93,6 +94,15 @@ var
   Journal: String;
   Erreurs: String;
   NbErreurs: Integer;
+  // Suivi de l'installation des composants : une ligne par élément (nom, barre, état) et les messages complets
+  LigneIds: TArrayOfString;
+  LigneNoms, LigneEtats: array of TNewStaticText;
+  LigneBarres: array of TNewProgressBar;
+  LigneFinies: array of Boolean;
+  NbLignes, LigneCourante, PctCourant, ZoneHaut, PasLigne: Integer;
+  DetailsMemo: TNewMemo;
+  DetailsBouton: TNewButton;
+  DetailsVisibles, SuiviActif: Boolean;
 
 // Paramètres de la ligne de commande, pour les essais : /SANSRACCOURCIS=1 /SANSOLLAMA=1
 function SansRaccourcis: Boolean;
@@ -175,6 +185,7 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if DetailsBouton <> nil then DetailsBouton.Visible := SuiviActif and (CurPageID = wpInstalling);
   if (PageModele = nil) or (CurPageID <> PageModele.ID) or (VramDixiemes >= 0) then exit;
   WizardForm.NextButton.Enabled := False;
   PageModele.Description := 'Recherche de ta carte graphique…';
@@ -222,31 +233,282 @@ begin
   SaveStringsToUTF8File(Journal, L, True);
 end;
 
-procedure SuivreLigne(const S: String; const Error, FirstLine: Boolean);
-var Reste, Nom: String; P, Pct: Integer;
+// Couleurs (TColor = bleu, vert, rouge) : vert « installé », orange d'Athena « en cours », rouge « erreur ».
+const
+  CouleurVert = $00327D2E;
+  CouleurOrange = $000D5AF5;
+  CouleurRouge = $002828C6;
+
+// Pendant qu'il attend installer.ps1, Inno Setup désactive sa fenêtre : elle ne réagirait à aucun clic.
+// Réactivée à chaque message reçu, pour que le bouton « Afficher les détails » marche (Annuler reste grisé).
+function EnableWindow(hWnd: HWND; bEnable: BOOL): BOOL; external 'EnableWindow@user32.dll stdcall';
+
+// Premier champ de S (jusqu'au prochain « | »), retiré de S.
+function Couper(var S: String): String;
+var P: Integer;
 begin
-  if Pos('@@PCT|', S) = 1 then begin
+  P := Pos('|', S);
+  if P = 0 then begin
+    Result := S;
+    S := '';
+  end else begin
+    Result := Copy(S, 1, P - 1);
+    S := Copy(S, P + 1, MaxInt);
+  end;
+end;
+
+// Taille en ko écrite en Mo (« 81 », « 2,5 ») ou en Go (« 1,2 »).
+function Taille(Ko: Integer; EnGo: Boolean): String;
+var Dix: Integer;
+begin
+  if EnGo then Dix := (Ko div 1024) * 10 div 1024 else Dix := Ko * 10 div 1024;
+  if (not EnGo) and (Dix >= 100) then Result := IntToStr(Dix div 10)
+  else Result := IntToStr(Dix div 10) + ',' + IntToStr(Dix mod 10);
+end;
+
+function ChercherLigne(const Id: String): Integer;
+var I: Integer;
+begin
+  Result := -1;
+  for I := 0 to NbLignes - 1 do
+    if LigneIds[I] = Id then begin
+      Result := I;
+      exit;
+    end;
+end;
+
+// Barre principale : avancée de toute la liste (éléments finis + pourcentage du téléchargement en cours).
+procedure MajTotal;
+var I, N: Integer;
+begin
+  if NbLignes = 0 then exit;
+  N := 0;
+  for I := 0 to NbLignes - 1 do
+    if LigneFinies[I] then N := N + 100;
+  if LigneCourante >= 0 then N := N + PctCourant;
+  if WizardForm.ProgressGauge.Style <> npbstNormal then WizardForm.ProgressGauge.Style := npbstNormal;
+  WizardForm.ProgressGauge.Max := NbLignes * 100;
+  WizardForm.ProgressGauge.Position := N;
+end;
+
+procedure MajLigne(I: Integer; const Etat, Texte: String);
+var B: TNewProgressBar; E: TNewStaticText;
+begin
+  B := LigneBarres[I];
+  E := LigneEtats[I];
+  B.State := npbsNormal;
+  if Etat = 'cours' then begin
+    LigneCourante := I;
+    PctCourant := 0;
+    B.Style := npbstMarquee;                      // pas de pourcentage tant qu'aucun téléchargement n'en donne
+    if Texte <> '' then E.Caption := Texte else E.Caption := 'En cours…';
+    E.Font.Color := CouleurOrange;
+    LigneNoms[I].Font.Style := [fsBold];
+    LigneFinies[I] := False;
+  end else begin
+    if LigneCourante = I then begin
+      LigneCourante := -1;
+      PctCourant := 0;
+    end;
+    LigneNoms[I].Font.Style := [];
+    B.Style := npbstNormal;
+    LigneFinies[I] := True;
+    if Etat = 'ok' then begin
+      B.Position := 100;
+      E.Caption := 'Installé';
+      E.Font.Color := CouleurVert;
+    end else if Etat = 'passe' then begin
+      B.Position := 100;
+      E.Caption := 'Déjà présent';
+      E.Font.Color := clGray;
+    end else if Etat = 'erreur' then begin
+      B.Position := 100;
+      B.State := npbsError;
+      E.Caption := 'Erreur (voir les détails)';
+      E.Font.Color := CouleurRouge;
+    end else if Etat = 'saute' then begin
+      B.Position := 0;
+      E.Caption := 'Sauté';
+      E.Font.Color := clGray;
+    end else begin
+      B.Position := 0;
+      E.Caption := 'En attente';
+      E.Font.Color := clGray;
+      LigneFinies[I] := False;
+    end;
+    if (Texte <> '') and (Etat <> 'attente') then E.Caption := Texte;
+  end;
+  MajTotal;
+end;
+
+procedure AjouterLigne(const Id, Nom: String);
+var Page: TNewNotebookPage; Haut, W, LargeurNom, GaucheBarre, LargeurBarre, GaucheEtat: Integer;
+begin
+  if ChercherLigne(Id) >= 0 then exit;
+  Page := WizardForm.InstallingPage;
+  W := Page.Width;
+  LargeurNom := W * 38 div 100;
+  GaucheBarre := LargeurNom + ScaleX(8);
+  LargeurBarre := W * 30 div 100;
+  GaucheEtat := GaucheBarre + LargeurBarre + ScaleX(10);
+  Haut := ZoneHaut + NbLignes * PasLigne;
+  SetArrayLength(LigneIds, NbLignes + 1);
+  SetArrayLength(LigneNoms, NbLignes + 1);
+  SetArrayLength(LigneBarres, NbLignes + 1);
+  SetArrayLength(LigneEtats, NbLignes + 1);
+  SetArrayLength(LigneFinies, NbLignes + 1);
+  LigneIds[NbLignes] := Id;
+  LigneFinies[NbLignes] := False;
+
+  LigneNoms[NbLignes] := TNewStaticText.Create(WizardForm);
+  LigneNoms[NbLignes].Parent := Page;
+  LigneNoms[NbLignes].AutoSize := False;
+  LigneNoms[NbLignes].Left := 0;
+  LigneNoms[NbLignes].Top := Haut;
+  LigneNoms[NbLignes].Width := LargeurNom;
+  LigneNoms[NbLignes].Height := PasLigne;
+  LigneNoms[NbLignes].Caption := Nom;
+  LigneNoms[NbLignes].Visible := not DetailsVisibles;
+
+  LigneBarres[NbLignes] := TNewProgressBar.Create(WizardForm);
+  LigneBarres[NbLignes].Parent := Page;
+  LigneBarres[NbLignes].Left := GaucheBarre;
+  LigneBarres[NbLignes].Top := Haut + ScaleY(2);
+  LigneBarres[NbLignes].Width := LargeurBarre;
+  LigneBarres[NbLignes].Height := ScaleY(11);
+  LigneBarres[NbLignes].Min := 0;
+  LigneBarres[NbLignes].Max := 100;
+  LigneBarres[NbLignes].Visible := not DetailsVisibles;
+
+  LigneEtats[NbLignes] := TNewStaticText.Create(WizardForm);
+  LigneEtats[NbLignes].Parent := Page;
+  LigneEtats[NbLignes].AutoSize := False;
+  LigneEtats[NbLignes].Left := GaucheEtat;
+  LigneEtats[NbLignes].Top := Haut;
+  LigneEtats[NbLignes].Width := W - GaucheEtat;
+  LigneEtats[NbLignes].Height := PasLigne;
+  LigneEtats[NbLignes].Visible := not DetailsVisibles;
+
+  NbLignes := NbLignes + 1;
+  MajLigne(NbLignes - 1, 'attente', '');
+end;
+
+// Messages complets (ceux du journal), visibles avec « Afficher les détails ».
+procedure AjouterDetail(const S: String);
+begin
+  if DetailsMemo = nil then exit;
+  if DetailsMemo.Lines.Count >= 4000 then DetailsMemo.Lines.Delete(0);
+  DetailsMemo.Lines.Add(S);
+  if DetailsVisibles then SendMessage(DetailsMemo.Handle, $0115, 7, 0);     // WM_VSCROLL, SB_BOTTOM : toujours la dernière ligne
+end;
+
+procedure BasculerDetails(Sender: TObject);
+var I: Integer;
+begin
+  DetailsVisibles := not DetailsVisibles;
+  for I := 0 to NbLignes - 1 do begin
+    LigneNoms[I].Visible := not DetailsVisibles;
+    LigneBarres[I].Visible := not DetailsVisibles;
+    LigneEtats[I].Visible := not DetailsVisibles;
+  end;
+  DetailsMemo.Visible := DetailsVisibles;
+  if DetailsVisibles then begin
+    DetailsBouton.Caption := 'Masquer les détails';
+    SendMessage(DetailsMemo.Handle, $0115, 7, 0);
+  end else
+    DetailsBouton.Caption := 'Afficher les détails';
+end;
+
+procedure CreerSuivi;
+var Page: TNewNotebookPage;
+begin
+  Page := WizardForm.InstallingPage;
+  ZoneHaut := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(14);
+  PasLigne := (Page.Height - ZoneHaut) div 12;           // 12 éléments au plus (avec deux modèles)
+  if PasLigne > ScaleY(22) then PasLigne := ScaleY(22);
+  if PasLigne < ScaleY(15) then PasLigne := ScaleY(15);
+  NbLignes := 0;
+  LigneCourante := -1;
+  PctCourant := 0;
+  DetailsVisibles := False;
+
+  DetailsMemo := TNewMemo.Create(WizardForm);
+  DetailsMemo.Parent := Page;
+  DetailsMemo.Left := 0;
+  DetailsMemo.Top := ZoneHaut;
+  DetailsMemo.Width := Page.Width;
+  DetailsMemo.Height := Page.Height - ZoneHaut;
+  DetailsMemo.ReadOnly := True;
+  DetailsMemo.ScrollBars := ssVertical;
+  DetailsMemo.WordWrap := True;
+  DetailsMemo.Font.Name := 'Consolas';
+  DetailsMemo.Font.Size := 8;
+  DetailsMemo.Visible := False;
+
+  DetailsBouton := TNewButton.Create(WizardForm);
+  DetailsBouton.Parent := WizardForm;
+  DetailsBouton.Caption := 'Afficher les détails';
+  DetailsBouton.Width := ScaleX(150);
+  DetailsBouton.Height := WizardForm.CancelButton.Height;
+  DetailsBouton.Top := WizardForm.CancelButton.Top;
+  DetailsBouton.Left := WizardForm.ClientWidth - WizardForm.CancelButton.Left - WizardForm.CancelButton.Width;
+  DetailsBouton.OnClick := @BasculerDetails;
+  DetailsBouton.Visible := True;
+  SuiviActif := True;
+end;
+
+procedure SuivreLigne(const S: String; const Error, FirstLine: Boolean);
+var Reste, Id, Etat, Texte, Unite: String; I, Pct, Ko, KoTotal: Integer; EnGo: Boolean;
+begin
+  if SuiviActif then EnableWindow(WizardForm.Handle, True);
+  if Pos('@@PCT|', S) = 1 then begin              // @@PCT|id|pourcent|ko reçus|ko en tout
     Reste := Copy(S, 7, MaxInt);
-    P := Pos('|', Reste);
-    if P = 0 then exit;
-    Pct := StrToIntDef(Copy(Reste, 1, P - 1), 0);
-    Nom := Copy(Reste, P + 1, MaxInt);
-    if WizardForm.ProgressGauge.Style <> npbstNormal then WizardForm.ProgressGauge.Style := npbstNormal;
-    WizardForm.ProgressGauge.Max := 100;
-    WizardForm.ProgressGauge.Position := Pct;
-    WizardForm.FilenameLabel.Caption := 'Téléchargement de ' + Nom + ' : ' + IntToStr(Pct) + ' %';
-    exit;                                   // pas dans le journal : des centaines de lignes
+    Id := Couper(Reste);
+    Pct := StrToIntDef(Couper(Reste), 0);
+    Ko := StrToIntDef(Couper(Reste), 0);
+    KoTotal := StrToIntDef(Couper(Reste), 0);
+    I := ChercherLigne(Id);
+    if I < 0 then exit;
+    if LigneBarres[I].Style <> npbstNormal then LigneBarres[I].Style := npbstNormal;
+    LigneBarres[I].Position := Pct;
+    Texte := IntToStr(Pct) + ' %';
+    if KoTotal > 0 then begin
+      EnGo := KoTotal >= 1024000;
+      if EnGo then Unite := ' Go' else Unite := ' Mo';
+      Texte := Taille(Ko, EnGo) + ' / ' + Taille(KoTotal, EnGo) + Unite + ' · ' + Texte;
+    end;
+    LigneEtats[I].Caption := Texte;
+    if I = LigneCourante then PctCourant := Pct;
+    MajTotal;
+    WizardForm.FilenameLabel.Caption := 'Téléchargement : ' + LigneNoms[I].Caption + ' (' + IntToStr(Pct) + ' %)';
+    exit;                                   // ni dans le journal ni dans les détails : des centaines de lignes
+  end;
+  if Pos('@@LIGNE|', S) = 1 then begin            // @@LIGNE|id|nom affiché
+    Reste := Copy(S, 9, MaxInt);
+    Id := Couper(Reste);
+    AjouterLigne(Id, Reste);
+    exit;
+  end;
+  if Pos('@@ITEM|', S) = 1 then begin             // @@ITEM|id|état|texte
+    Reste := Copy(S, 8, MaxInt);
+    Id := Couper(Reste);
+    Etat := Couper(Reste);
+    I := ChercherLigne(Id);
+    if I >= 0 then MajLigne(I, Etat, Reste);
+    exit;
   end;
   AjouterJournal(S);
   if Pos('@@ETAPE|', S) = 1 then begin
     WizardForm.StatusLabel.Caption := Copy(S, 9, MaxInt);
     WizardForm.FilenameLabel.Caption := '';
-    WizardForm.ProgressGauge.Style := npbstMarquee;
+    if NbLignes = 0 then WizardForm.ProgressGauge.Style := npbstMarquee;
   end else if Pos('@@ERREUR|', S) = 1 then begin
     NbErreurs := NbErreurs + 1;
     if NbErreurs <= 6 then Erreurs := Erreurs + #13#10 + '- ' + Copy(S, 10, MaxInt);
-  end else if (Trim(S) <> '') and (Pos('==>', Trim(S)) <> 1) then
-    WizardForm.FilenameLabel.Caption := Trim(S);
+  end else if Trim(S) <> '' then begin
+    AjouterDetail(TrimRight(S));
+    if Pos('==>', Trim(S)) <> 1 then WizardForm.FilenameLabel.Caption := Trim(S);
+  end;
 end;
 
 procedure InstallerComposants;
@@ -264,6 +526,7 @@ begin
   end;
   Erreurs := '';
   NbErreurs := 0;
+  CreerSuivi;
   WizardForm.StatusLabel.Caption := 'Préparation de l''installation…';
   WizardForm.FilenameLabel.Caption := '';
   WizardForm.ProgressGauge.Style := npbstMarquee;

@@ -43,7 +43,7 @@
 
 .PARAMETER PourExe
     Mode utilisé par l'installateur Athena-Setup.exe : aucune question, pas de raccourcis (l'installateur les crée), sortie en UTF-8
-    avec des lignes « @@ETAPE|… », « @@PCT|n|nom » et « @@ERREUR|… » qu'il affiche dans sa fenêtre.
+    avec des lignes « @@ETAPE|… », « @@LIGNE|… », « @@ITEM|… », « @@PCT|… » et « @@ERREUR|… » qu'il affiche dans sa fenêtre.
 
 .PARAMETER MemoireGraphique
     Écrit seulement « @@VRAM|n » (mémoire de la plus grosse carte graphique, en Go) puis s'arrête. Utilisé par l'installateur .exe.
@@ -93,6 +93,10 @@ $UrlWhisperModele = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/g
 $UrlKokoroModele  = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx'
 $UrlKokoroVoix    = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin'
 $UrlVosk          = 'https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip'
+# Miroir rapide de Vosk (projet Rhasspy, sur Hugging Face) : le serveur officiel est très lent (~0,4 Mo/s mesuré le 30/12/2026,
+# contre ~28 Mo/s pour le miroir). C'est le même fichier à l'octet près : son empreinte SHA-256 est vérifiée pour les deux sources.
+$UrlVoskMiroir    = 'https://huggingface.co/rhasspy/vosk-models/resolve/main/fr/vosk-model-small-fr-0.22.zip'
+$Sha256Vosk       = 'cabf6180e177eb9b3a9a9d43a437bd5e549f3a7d09525e5d69a3fed787be12ad'
 $UrlSilero        = 'https://github.com/snakers4/silero-vad/raw/v6.2.3/src/silero_vad/data/silero_vad.onnx'
 
 # --- Dossiers ----------------------------------------------------------------------------------
@@ -126,6 +130,19 @@ function Write-Echec([string]$Texte) {
     $script:Erreurs.Add($Texte)
 }
 
+# Pour l'installateur .exe : la liste des éléments (« @@LIGNE|id|nom », annoncée avant le début) et l'état de chacun
+# (« @@ITEM|id|état|texte » : attente, cours, ok, passe, erreur, saute). Les téléchargements de l'élément en cours
+# donnent « @@PCT|id|pourcent|ko reçus|ko en tout ». En mode console (Installer.bat) : rien.
+$script:ElementEnCours = ''
+function Add-Element([string]$Id, [string]$Nom) { if ($PourExe) { Write-Host "@@LIGNE|$Id|$Nom" } }
+function Set-Element([string]$Id, [string]$Etat, [string]$Texte = '') {
+    $script:ElementEnCours = if ($Etat -eq 'cours') { $Id } else { '' }
+    if ($PourExe) { Write-Host "@@ITEM|$Id|$Etat|$Texte" }
+}
+function Write-Pourcent([int]$Pct, [double]$Recus, [double]$Total) {
+    Write-Host "@@PCT|$($script:ElementEnCours)|$Pct|$([long][math]::Floor($Recus / 1KB))|$([long][math]::Floor($Total / 1KB))"
+}
+
 function Test-Present([string]$Chemin) {
     if ($Forcer) { return $false }
     if (Test-Path $Chemin -PathType Container) { return $true }
@@ -133,6 +150,15 @@ function Test-Present([string]$Chemin) {
 }
 
 # Télécharge dans un fichier .part puis le renomme : un téléchargement interrompu ne laisse jamais un fichier incomplet.
+# Message d'une erreur, sans l'enveloppe de PowerShell (« Exception lors de l'appel de « GetResponse »… ») : la cause seule.
+function Get-MessageErreur($Erreur) {
+    $E = $Erreur.Exception
+    while ($E.InnerException) { $E = $E.InnerException }
+    $M = "$($E.Message)".Trim()
+    if ($M -match '«\s*(.+?)\s*»\s*$') { $M = $Matches[1] }
+    return $M
+}
+
 function Get-Fichier([string]$Url, [string]$Destination) {
     $Partiel = "$Destination.part"
     if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
@@ -146,7 +172,7 @@ function Get-Fichier([string]$Url, [string]$Destination) {
             catch {
                 if (Test-Path $Partiel) { Remove-Item $Partiel -Force }
                 if ($Essai -ge 3) { throw }
-                Write-Info "Nouvel essai ($($_.Exception.Message))…"
+                Write-Info "Nouvel essai ($(Get-MessageErreur $_))…"
                 Start-Sleep -Seconds 2
             }
         }
@@ -162,7 +188,7 @@ function Get-Fichier([string]$Url, [string]$Destination) {
     Move-Item -Path $Partiel -Destination $Destination -Force
 }
 
-# Pour l'installateur .exe : télécharge en écrivant « @@PCT|n|nom » à chaque pour cent gagné (l'installateur en fait une barre).
+# Pour l'installateur .exe : télécharge en écrivant « @@PCT|… » à chaque pour cent gagné (l'installateur en fait une barre).
 function Get-FichierSuivi([string]$Url, [string]$Partiel, [string]$Nom) {
     $Req = [Net.HttpWebRequest]::Create($Url)
     $Req.UserAgent = 'Athena-installateur'
@@ -182,7 +208,7 @@ function Get-FichierSuivi([string]$Url, [string]$Partiel, [string]$Nom) {
                 $Lu += $N
                 if ($Total -gt 0) {
                     $Pct = [int][math]::Floor($Lu * 100 / $Total)
-                    if ($Pct -ne $Dernier) { $Dernier = $Pct; Write-Host "@@PCT|$Pct|$Nom" }
+                    if ($Pct -ne $Dernier) { $Dernier = $Pct; Write-Pourcent $Pct $Lu $Total }
                 }
             }
         } finally { $Sortie.Close(); $Entree.Close() }
@@ -211,8 +237,9 @@ function Get-ModeleSuivi([string]$Adresse, [string]$Nom) {
                 $Totaux[$J.digest] = [double]$J.total
                 $Faits[$J.digest]  = if ($J.PSObject.Properties['completed']) { [double]$J.completed } else { 0.0 }
                 $T = ($Totaux.Values | Measure-Object -Sum).Sum
-                $Pct = [int][math]::Floor((($Faits.Values | Measure-Object -Sum).Sum) * 100 / $T)
-                if ($Pct -gt $Dernier) { $Dernier = $Pct; Write-Host "@@PCT|$Pct|$Nom" }      # jamais en arrière quand une couche s'ajoute
+                $F = ($Faits.Values | Measure-Object -Sum).Sum
+                $Pct = [int][math]::Floor($F * 100 / $T)
+                if ($Pct -gt $Dernier) { $Dernier = $Pct; Write-Pourcent $Pct $F $T }      # jamais en arrière quand une couche s'ajoute
             }
             if ($J.PSObject.Properties['status'] -and $J.status -eq 'success') { $Fini = $true }
         }
@@ -228,6 +255,31 @@ function Get-Archive([string]$Url, [string]$Nom) {
     if (Test-Path $Extrait) { Remove-Item $Extrait -Recurse -Force }
     Expand-Archive -Path $Zip -DestinationPath $Extrait -Force
     return $Extrait
+}
+
+# Comme Get-Archive, mais essaie plusieurs sources dans l'ordre et refuse un fichier dont l'empreinte SHA-256 n'est pas
+# celle attendue (miroir modifié ou téléchargement abîmé) : le fichier est effacé et la source suivante est essayée.
+function Get-ArchiveVerifiee([object[]]$Sources, [string]$Nom, [string]$Sha256) {
+    New-Item -ItemType Directory -Force -Path $Temp | Out-Null
+    $Zip = Join-Path $Temp $Nom
+    $Raisons = @()
+    foreach ($S in $Sources) {
+        Write-Info "Source : $($S.Nom)"
+        try {
+            Get-Fichier $S.Url $Zip
+            $Empreinte = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash.ToLowerInvariant()
+            if ($Empreinte -ne $Sha256.ToLowerInvariant()) { throw 'fichier différent de celui attendu (empreinte SHA-256 incorrecte), refusé' }
+            $Extrait = Join-Path $Temp ([IO.Path]::GetFileNameWithoutExtension($Nom))
+            if (Test-Path $Extrait) { Remove-Item $Extrait -Recurse -Force }
+            Expand-Archive -Path $Zip -DestinationPath $Extrait -Force
+            return $Extrait
+        } catch {
+            if (Test-Path $Zip) { Remove-Item $Zip -Force }
+            $Raisons += "$($S.Nom) : $(Get-MessageErreur $_)"
+            Write-Info "$($S.Nom) indisponible : $(Get-MessageErreur $_)"
+        }
+    }
+    throw ('aucune source n''a fonctionné (' + ($Raisons -join ' ; ') + ')')
 }
 
 # Mémoire de la plus grosse carte graphique présente, en Go (0 = inconnue). Lue dans le registre : Win32_VideoController plafonne à 4 Go.
@@ -449,6 +501,20 @@ if ($ModeleOllama) {
     if (-not $SansOllama) { Write-Ok "$ModeleOllama (choisi dans config.toml)" }
 } elseif ($SansOllama) { $ModeleOllama = 'qwen3.5:9b' }
 else { $ModeleOllama = Select-Modele (Get-MemoireGraphique) (-not $SansQuestions -and -not [Console]::IsInputRedirected) }
+$ATelecharger = @($ModeleOllama, $ModeleEnPlus | Where-Object { $_ })
+
+# Liste affichée par l'installateur .exe, dans l'ordre de l'installation
+if (-not $SansPython) { Add-Element 'python' 'Python 3.12' }
+if (-not $SansOllama) { Add-Element 'ollama' 'Ollama' }
+Add-Element 'vcredist'   'Composants Visual C++'
+Add-Element 'whisperbin' 'Whisper : programme'
+Add-Element 'whispermod' 'Whisper : modèle'
+Add-Element 'kokoro1'    'Kokoro : modèle de voix'
+Add-Element 'kokoro2'    'Kokoro : voix'
+Add-Element 'vosk'       'Vosk : mot de réveil'
+Add-Element 'silero'     'Silero : fin de phrase'
+if (-not $SansPython) { Add-Element 'venv' 'Bibliothèques Python' }
+if (-not $SansOllama) { for ($i = 0; $i -lt $ATelecharger.Count; $i++) { Add-Element "modele$($i + 1)" "Modèle $($ATelecharger[$i])" } }
 
 # --- Programmes nécessaires : Python, Ollama, Visual C++ ------------------------------------------
 Write-Etape 'Programmes nécessaires'
@@ -456,18 +522,20 @@ $PythonExe = $null
 $OllamaExe = $null
 if (-not $SansPython) {
     $PythonExe = Find-Python
-    if ($PythonExe) { Write-Passe 'Python 3.12' }
+    if ($PythonExe) { Write-Passe 'Python 3.12'; Set-Element 'python' 'passe' }
     else {
+        Set-Element 'python' 'cours' 'Installation…'
         Install-Programme 'Python.Python.3.12' 'Python 3.12'
         $PythonExe = Find-Python
-        if ($PythonExe) { Write-Ok 'Python 3.12 installé' }
-        else { Write-Echec 'Python 3.12 n''a pas pu être installé : installe-le depuis https://www.python.org/downloads/release/python-31210/, puis relance ce script.' }
+        if ($PythonExe) { Write-Ok 'Python 3.12 installé'; Set-Element 'python' 'ok' }
+        else { Set-Element 'python' 'erreur'; Write-Echec 'Python 3.12 n''a pas pu être installé : installe-le depuis https://www.python.org/downloads/release/python-31210/, puis relance ce script.' }
     }
 }
 if (-not $SansOllama) {
     $OllamaExe = Find-Ollama
     if ($OllamaExe) {
         Write-Passe 'Ollama'
+        Set-Element 'ollama' 'passe'
         # Ollama était là avant Athena : il sert peut-être à autre chose, on demande.
         if ((Test-OllamaAuDemarrage) -and -not $SansQuestions -and -not [Console]::IsInputRedirected) {
             Write-Info 'Ollama s''ouvre avec Windows. Athena n''en a pas besoin : elle le lance elle-même, sans fenêtre.'
@@ -475,18 +543,20 @@ if (-not $SansOllama) {
         }
     }
     else {
+        Set-Element 'ollama' 'cours' 'Installation (plus de 1 Go)…'
         Install-Programme 'Ollama.Ollama' 'Ollama (plus de 1 Go, patiente)'
         $OllamaExe = Find-Ollama
-        if ($OllamaExe) { Write-Ok 'Ollama installé'; Disable-ApplicationOllama 15 }
-        else { Write-Echec 'Ollama est introuvable après son installation : installe-le depuis https://ollama.com avec ton compte Windows habituel (pas un autre compte administrateur), puis relance ce script.' }
+        if ($OllamaExe) { Write-Ok 'Ollama installé'; Disable-ApplicationOllama 15; Set-Element 'ollama' 'ok' }
+        else { Set-Element 'ollama' 'erreur'; Write-Echec 'Ollama est introuvable après son installation : installe-le depuis https://ollama.com avec ton compte Windows habituel (pas un autre compte administrateur), puis relance ce script.' }
     }
     if ($OllamaExe) { Write-Info "Emplacement : $OllamaExe" }
 }
-if (Test-VisualC) { Write-Passe 'Composants Visual C++' }
+if (Test-VisualC) { Write-Passe 'Composants Visual C++'; Set-Element 'vcredist' 'passe' }
 else {
+    Set-Element 'vcredist' 'cours' 'Installation…'
     Install-Programme 'Microsoft.VCRedist.2015+.x64' 'Visual C++ (composants de Microsoft)'
-    if (Test-VisualC) { Write-Ok 'Composants Visual C++ installés' }
-    else { Write-Echec 'Les composants Visual C++ manquent (la voix ne marchera pas) : installe https://aka.ms/vs/17/release/vc_redist.x64.exe, puis relance ce script.' }
+    if (Test-VisualC) { Write-Ok 'Composants Visual C++ installés'; Set-Element 'vcredist' 'ok' }
+    else { Set-Element 'vcredist' 'erreur'; Write-Echec 'Les composants Visual C++ manquent (la voix ne marchera pas) : installe https://aka.ms/vs/17/release/vc_redist.x64.exe, puis relance ce script.' }
 }
 
 # --- 2. Whisper (programmes) -------------------------------------------------------------------
@@ -494,7 +564,9 @@ Write-Etape 'Whisper : programmes (whisper.cpp, version processeur)'
 $WhisperServer = Join-Path $Dossiers.whisperCpu 'whisper-server.exe'
 if (Test-Present $WhisperServer) {
     Write-Passe 'whisper-server.exe'
+    Set-Element 'whisperbin' 'passe'
 } else {
+    Set-Element 'whisperbin' 'cours'
     try {
         $Extrait = Get-Archive $UrlWhisperBin 'whisper-bin-x64.zip'
         $Serveur = Get-ChildItem -Path $Extrait -Recurse -Filter 'whisper-server.exe' | Select-Object -First 1
@@ -505,7 +577,9 @@ if (Test-Present $WhisperServer) {
         Copy-Item -Path (Join-Path $Source 'whisper-cli.exe') -Destination $Dossiers.whisper -Force -ErrorAction SilentlyContinue
         Copy-Item -Path (Join-Path $Source '*.dll') -Destination $Dossiers.whisper -Force -ErrorAction SilentlyContinue
         Write-Ok 'whisper-server.exe installé dans whisper-cpu\'
+        Set-Element 'whisperbin' 'ok'
     } catch {
+        Set-Element 'whisperbin' 'erreur'
         Write-Echec "Whisper (programmes) : $($_.Exception.Message)"
         Write-Info 'Télécharge whisper-bin-x64.zip à la main : https://github.com/ggml-org/whisper.cpp/releases'
     }
@@ -514,35 +588,44 @@ if (Test-Present $WhisperServer) {
 # --- 3. Whisper (modèle) -----------------------------------------------------------------------
 Write-Etape 'Whisper : modèle ggml-small-q5_1.bin (~190 Mo)'
 $WhisperModele = Join-Path $Dossiers.whisper 'ggml-small-q5_1.bin'
-if (Test-Present $WhisperModele) { Write-Passe 'ggml-small-q5_1.bin' }
+if (Test-Present $WhisperModele) { Write-Passe 'ggml-small-q5_1.bin'; Set-Element 'whispermod' 'passe' }
 else {
-    try   { Get-Fichier $UrlWhisperModele $WhisperModele; Write-Ok 'Modèle Whisper installé' }
-    catch { Write-Echec "Modèle Whisper : $($_.Exception.Message)" }
+    Set-Element 'whispermod' 'cours'
+    try   { Get-Fichier $UrlWhisperModele $WhisperModele; Write-Ok 'Modèle Whisper installé'; Set-Element 'whispermod' 'ok' }
+    catch { Set-Element 'whispermod' 'erreur'; Write-Echec "Modèle Whisper : $($_.Exception.Message)" }
 }
 
 # --- 4. Kokoro ---------------------------------------------------------------------------------
 Write-Etape 'Kokoro : synthèse vocale (~340 Mo)'
-foreach ($Fichier in @(@{ Url = $UrlKokoroModele; Nom = 'kokoro-v1.0.onnx' },
-                       @{ Url = $UrlKokoroVoix;   Nom = 'voices-v1.0.bin' })) {
+foreach ($Fichier in @(@{ Url = $UrlKokoroModele; Nom = 'kokoro-v1.0.onnx'; Id = 'kokoro1' },
+                       @{ Url = $UrlKokoroVoix;   Nom = 'voices-v1.0.bin';  Id = 'kokoro2' })) {
     $Dest = Join-Path $Dossiers.kokoro $Fichier.Nom
-    if (Test-Present $Dest) { Write-Passe $Fichier.Nom; continue }
-    try   { Get-Fichier $Fichier.Url $Dest; Write-Ok "$($Fichier.Nom) installé" }
-    catch { Write-Echec "Kokoro ($($Fichier.Nom)) : $($_.Exception.Message)" }
+    if (Test-Present $Dest) { Write-Passe $Fichier.Nom; Set-Element $Fichier.Id 'passe'; continue }
+    Set-Element $Fichier.Id 'cours'
+    try   { Get-Fichier $Fichier.Url $Dest; Write-Ok "$($Fichier.Nom) installé"; Set-Element $Fichier.Id 'ok' }
+    catch { Set-Element $Fichier.Id 'erreur'; Write-Echec "Kokoro ($($Fichier.Nom)) : $($_.Exception.Message)" }
 }
 
 # --- 5. Vosk -----------------------------------------------------------------------------------
 Write-Etape 'Vosk : mot de réveil « Athena » (~40 Mo)'
 $VoskModele = Join-Path $Dossiers.vosk 'vosk-model-small-fr-0.22'
-if (Test-Present $VoskModele) { Write-Passe 'vosk-model-small-fr-0.22' }
+if (Test-Present $VoskModele) { Write-Passe 'vosk-model-small-fr-0.22'; Set-Element 'vosk' 'passe' }
 else {
+    Set-Element 'vosk' 'cours'
     try {
-        $Extrait = Get-Archive $UrlVosk 'vosk-model-small-fr-0.22.zip'
+        $SourcesVosk = @(
+            @{ Nom = 'miroir Hugging Face (Rhasspy)'; Url = $UrlVoskMiroir },
+            @{ Nom = 'serveur officiel de Vosk';      Url = $UrlVosk }
+        )
+        $Extrait = Get-ArchiveVerifiee $SourcesVosk 'vosk-model-small-fr-0.22.zip' $Sha256Vosk
         $Interne = Get-ChildItem -Path $Extrait -Directory -Filter 'vosk-model-small-fr-0.22' -Recurse | Select-Object -First 1
         if (-not $Interne) { throw 'dossier vosk-model-small-fr-0.22 introuvable dans l''archive' }
         if (Test-Path $VoskModele) { Remove-Item $VoskModele -Recurse -Force }
         Move-Item -Path $Interne.FullName -Destination $VoskModele
         Write-Ok 'Modèle Vosk installé'
+        Set-Element 'vosk' 'ok'
     } catch {
+        Set-Element 'vosk' 'erreur'
         Write-Echec "Vosk : $($_.Exception.Message)"
     }
 }
@@ -550,10 +633,11 @@ else {
 # --- 6. Silero ---------------------------------------------------------------------------------
 Write-Etape 'Silero VAD : détection de fin de phrase (~2 Mo)'
 $SileroModele = Join-Path $Dossiers.silero 'silero_vad.onnx'
-if (Test-Present $SileroModele) { Write-Passe 'silero_vad.onnx' }
+if (Test-Present $SileroModele) { Write-Passe 'silero_vad.onnx'; Set-Element 'silero' 'passe' }
 else {
-    try   { Get-Fichier $UrlSilero $SileroModele; Write-Ok 'Modèle Silero installé' }
-    catch { Write-Echec "Silero : $($_.Exception.Message)" }
+    Set-Element 'silero' 'cours'
+    try   { Get-Fichier $UrlSilero $SileroModele; Write-Ok 'Modèle Silero installé'; Set-Element 'silero' 'ok' }
+    catch { Set-Element 'silero' 'erreur'; Write-Echec "Silero : $($_.Exception.Message)" }
 }
 
 # --- 7. Python ---------------------------------------------------------------------------------
@@ -587,11 +671,13 @@ if ($SansPython) {
     $VenvPython = Join-Path $Venv 'Scripts\python.exe'
     $env:PYTHONIOENCODING = 'utf-8'              # messages de Python et de pip lisibles dans le journal (accents)
     $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
+    Set-Element 'venv' 'cours' 'Préparation…'
     try {
         if ((Test-Path $VenvPython) -and -not $Forcer) {
             Write-Passe 'venv'
         } else {
             if (-not $PythonExe) { throw 'venv impossible à créer sans Python 3.12' }
+            Set-Element 'venv' 'cours' 'Création du venv…'
             Write-Info 'Création du venv…'
             # Sans pip : en cas d'échec, « python -m venv » cache le vrai message d'ensurepip. pip est installé juste après.
             & $PythonExe -m venv --without-pip $Venv
@@ -599,12 +685,15 @@ if ($SansPython) {
             Write-Ok 'venv créé'
         }
         Install-Pip $VenvPython      # aussi pour un venv déjà là mais sans pip (installation précédente interrompue)
+        Set-Element 'venv' 'cours' 'Installation…'
         Write-Info 'Installation des dépendances (requirements.txt)…'
         & $VenvPython -m pip install --upgrade pip --quiet --disable-pip-version-check
         & $VenvPython -m pip install -r (Join-Path $App 'requirements.txt') --disable-pip-version-check
         if ($LASTEXITCODE -ne 0) { throw 'pip install a échoué (voir les messages ci-dessus)' }
         Write-Ok 'Dépendances Python installées'
+        Set-Element 'venv' 'ok'
     } catch {
+        Set-Element 'venv' 'erreur'
         Write-Echec "Python : $($_.Exception.Message)"
     }
 }
@@ -623,11 +712,12 @@ if ($ConfigExistante) {
 if ($SansOllama) {
     Write-Etape 'Ollama : sauté (-SansOllama)'
 } else {
-    $ATelecharger = @($ModeleOllama, $ModeleEnPlus | Where-Object { $_ })
     Write-Etape "Ollama : téléchargement $(if ($ATelecharger.Count -gt 1) { 'des modèles' } else { 'du modèle' }) $($ATelecharger -join ' et ')"
     if (-not $OllamaExe) {
+        for ($i = 1; $i -le $ATelecharger.Count; $i++) { Set-Element "modele$i" 'erreur' }
         Write-Echec "Modèle $($ATelecharger -join ' et ') non téléchargé : Ollama manque."
     } else {
+        $Rang = 0
         try {
             # Le serveur doit tourner. 127.0.0.1 et pas « localhost » : Windows essaie d'abord IPv6, ce qui peut dépasser le délai.
             $Adresse = 'http://127.0.0.1:11434'
@@ -645,18 +735,23 @@ if ($SansOllama) {
             if (-not $EnMarche) { throw "le serveur Ollama ne répond pas sur $Adresse : lance Ollama depuis le menu Démarrer, puis relance ce script" }
             $Noms = @((Invoke-RestMethod -Uri "$Adresse/api/tags" -TimeoutSec 15).models | ForEach-Object { $_.name })
             foreach ($M in $ATelecharger) {
+                $Rang++
                 if (($Noms -contains $M -or $Noms -contains "${M}:latest") -and -not $Forcer) {
                     Write-Passe $M
+                    Set-Element "modele$Rang" 'passe'
                 } else {
+                    Set-Element "modele$Rang" 'cours'
                     if ($PourExe) { Get-ModeleSuivi $Adresse $M }
                     else {
                         & $OllamaExe pull $M
                         if ($LASTEXITCODE -ne 0) { throw "« ollama pull $M » a échoué" }
                     }
                     Write-Ok "$M installé"
+                    Set-Element "modele$Rang" 'ok'
                 }
             }
         } catch {
+            for ($i = [math]::Max($Rang, 1); $i -le $ATelecharger.Count; $i++) { Set-Element "modele$i" 'erreur' }
             Write-Echec "Ollama : $($_.Exception.Message)"
         }
     }
